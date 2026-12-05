@@ -1,0 +1,10 @@
+node_modules/
+dist/
+coverage/
+.tgcloud/
+.taste-skill/
+.impeccable/
+.env
+.env.*
+*.tgz
+.DS_Store
