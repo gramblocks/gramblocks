@@ -11,7 +11,7 @@ import {
 } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { indexSnapshot } from '../lib/registry.js';
+import { indexSnapshot, resolveBlocks } from '../lib/registry.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, '..');
@@ -41,9 +41,36 @@ const VERIFICATION_META = {
   }
 };
 
+function normalizeSiteBase(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error(`Invalid site base URL: ${raw}`);
+  }
+  if (url.protocol !== 'https:') {
+    throw new Error('Site base must be an explicit https:// URL. Omit it for portable relative links.');
+  }
+  if (url.username || url.password) {
+    throw new Error('Site base must not include a username or password.');
+  }
+  if (url.search || url.hash) {
+    throw new Error('Site base must not include a query or hash.');
+  }
+  const path = url.pathname.replace(/\/+$/, '');
+  const last = path.split('/').pop();
+  if (last && last.includes('.')) {
+    throw new Error('Site base must be an https origin or directory, not a file URL.');
+  }
+  return `${url.origin}${path}`;
+}
+
 function parseCliArgs(argv) {
   let registryPath = process.env.GRAMBLOCKS_REGISTRY || resolve(REPO_ROOT, 'dist/registry.json');
   let outDir = process.env.GRAMBLOCKS_SITE_OUT || resolve(REPO_ROOT, 'dist/site');
+  let siteBase = process.env.GRAMBLOCKS_SITE_BASE || '';
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -55,9 +82,26 @@ function parseCliArgs(argv) {
       outDir = resolve(argv[++i]);
     } else if (arg.startsWith('--out=')) {
       outDir = resolve(arg.slice('--out='.length));
+    } else if (arg === '--site-base') {
+      const next = argv[i + 1];
+      if (!next || next.startsWith('--')) throw new Error('--site-base requires an https URL');
+      siteBase = argv[++i];
+    } else if (arg.startsWith('--site-base=')) {
+      siteBase = arg.slice('--site-base='.length);
     }
   }
-  return { registryPath: resolve(registryPath), outDir: resolve(outDir) };
+  return {
+    registryPath: resolve(registryPath),
+    outDir: resolve(outDir),
+    siteBase: normalizeSiteBase(siteBase),
+  };
+}
+
+function readPackFilename() {
+  const pkg = JSON.parse(readFileSync(resolve(REPO_ROOT, 'package.json'), 'utf8'));
+  const slug = String(pkg.name || '').replace(/^@/, '').replaceAll('/', '-');
+  if (!slug || !pkg.version) throw new Error('package.json must include name and version for install examples');
+  return `${slug}-${pkg.version}.tgz`;
 }
 
 function escapeHtml(value) {
@@ -106,26 +150,33 @@ function extractSchemaSymbols(files) {
   return out;
 }
 
+function lexicalDependencies(block) {
+  return [...(block?.dependencies || [])].sort();
+}
+
 function resolveDependencyClosure(blockId, blockMap) {
-  const ordered = [];
-  const visited = new Set();
-  const visiting = new Set();
+  if (!blockMap.has(blockId)) return [];
+  return resolveBlocks(blockMap, [blockId]);
+}
 
-  function visit(id) {
-    if (visited.has(id) || visiting.has(id)) return;
-    const block = blockMap.get(id);
-    if (!block) return;
-    visiting.add(id);
-    for (const depId of block.dependencies || []) {
-      visit(depId);
+function verificationCounts(blocks) {
+  const counts = { local: 0, emulation: 0, live: 0 };
+  for (const block of blocks) {
+    for (const tier of new Set(block.verification || [])) {
+      if (Object.hasOwn(counts, tier)) counts[tier] += 1;
     }
-    visiting.delete(id);
-    visited.add(id);
-    ordered.push(block);
   }
+  return counts;
+}
 
-  visit(blockId);
-  return ordered;
+function evidenceSummary(counts, total) {
+  const recorded = ['local', 'emulation', 'live'].filter((tier) => counts[tier] > 0);
+  const detail = recorded.map((tier) => `${tier} on ${counts[tier]} of ${total}`).join(', ');
+  const current = detail
+    ? `Current evidence in this snapshot: ${detail}.`
+    : 'This snapshot does not record a verification tier.';
+  if (counts.live > 0) return current;
+  return `${current} Live platform checks are not in this catalogue, so there is no live filter.`;
 }
 
 function renderMarkSvg(size = 24, lightVariant = false) {
@@ -159,7 +210,13 @@ function renderCategoryBadge(category) {
   return `<span class="${cls}">${escapeHtml(label)}</span>`;
 }
 
-function renderHead({ title, description, prefix }) {
+function renderHead({ title, description, prefix, pagePath, siteBase = '' }) {
+  const image = siteBase
+    ? `${siteBase}/assets/brand/social-preview.png`
+    : `${prefix}assets/brand/social-preview.png`;
+  const canonical = siteBase
+    ? `  <link rel="canonical" href="${escapeHtml(`${siteBase}/${pagePath}`)}">\n  <meta property="og:url" content="${escapeHtml(`${siteBase}/${pagePath}`)}">\n`
+    : '';
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -168,10 +225,10 @@ function renderHead({ title, description, prefix }) {
   <title>${escapeHtml(title)}</title>
   <meta name="description" content="${escapeHtml(description)}">
   <meta name="theme-color" content="#232323">
-  <meta property="og:type" content="website">
+${canonical}  <meta property="og:type" content="website">
   <meta property="og:title" content="${escapeHtml(title)}">
   <meta property="og:description" content="${escapeHtml(description)}">
-  <meta property="og:image" content="${prefix}assets/brand/social-preview.png">
+  <meta property="og:image" content="${escapeHtml(image)}">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" type="image/svg+xml" href="${prefix}assets/brand/favicon.svg">
   <link rel="stylesheet" href="${prefix}assets/site.css">
@@ -208,7 +265,7 @@ function renderHeader({ prefix, activePage = 'home' }) {
 }
 
 function renderFooter({ prefix }) {
-  return `<footer class="site-footer" data-reveal>
+  return `<footer class="site-footer">
     <div class="footer-mark-band">
       <div class="footer-wordmark">
         ${renderMarkSvg(68, true)}
@@ -229,8 +286,11 @@ function renderFooter({ prefix }) {
   </footer>`;
 }
 
-function renderHomePage(snapshot, blockMap, dependentsMap) {
+function renderHomePage(snapshot, blockMap, dependentsMap, { siteBase = '', packFile } = {}) {
   const blocks = snapshot.blocks || [];
+  const tierCounts = verificationCounts(blocks);
+  const packName = packFile || readPackFilename();
+  const installTarballCmd = `npm install -D /path/to/${packName}`;
   const categoryCounts = new Map();
   for (const cat of CATEGORY_ORDER) categoryCounts.set(cat, 0);
   for (const b of blocks) {
@@ -250,7 +310,15 @@ function renderHomePage(snapshot, blockMap, dependentsMap) {
     featuredBlock;
 
   const defaultFile = featuredBlock?.files?.[0] || null;
+  const featuredDeps = featuredBlock ? lexicalDependencies(featuredBlock) : [];
   const defaultExplorerCmd = featuredBlock ? `npx --no -- gramblocks add ${featuredBlock.id}` : 'npx --no -- gramblocks list';
+  const tierOptionsHtml = ['local', 'emulation', 'live']
+    .filter((tier) => tierCounts[tier] > 0)
+    .map((tier) => `<option value="${escapeHtml(tier)}">${escapeHtml(tier)}</option>`)
+    .join('');
+  const liveEvidence = tierCounts.live > 0
+    ? 'Reproducible check against the actual Telegram platform with the scope recorded.'
+    : 'Not recorded in this snapshot. A live tier would require a reproducible check on Telegram, with the scope written down.';
 
   const resolverPlan = resolverDefault ? resolveDependencyClosure(resolverDefault.id, blockMap) : [];
   const resolverFiles = [];
@@ -296,7 +364,7 @@ function renderHomePage(snapshot, blockMap, dependentsMap) {
   const catalogRowsHtml = orderedCatalogBlocks
     .map((block) => {
       const files = block.files || [];
-      const deps = block.dependencies || [];
+      const deps = lexicalDependencies(block);
       const ver = block.verification || [];
       const fileSummary = files.map((f) => f.path).join(' ');
       const searchText = [
@@ -320,7 +388,7 @@ function renderHomePage(snapshot, blockMap, dependentsMap) {
             .join(', ')
         : 'None';
 
-      return `<article class="${rowCls}" data-reveal data-category="${escapeHtml(block.category)}" data-verification="${escapeHtml(ver.join(','))}" data-search="${escapeHtml(searchText)}">
+      return `<article class="${rowCls}" data-category="${escapeHtml(block.category)}" data-verification="${escapeHtml(ver.join(','))}" data-search="${escapeHtml(searchText)}">
         <div class="block-row-identity">
           <a class="block-row-title" href="${blockHref}">${escapeHtml(block.name)}</a>
           <div class="block-row-sub">
@@ -383,7 +451,9 @@ function renderHomePage(snapshot, blockMap, dependentsMap) {
     title: 'GramBlocks — Composable source blocks for Telegram Serverless',
     description:
       'Independent open-source registry of bot, Mini App, and payment source blocks for Telegram Serverless.',
-    prefix: './'
+    prefix: './',
+    pagePath: 'index.html',
+    siteBase,
   })}
 <body>
   <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -396,18 +466,19 @@ function renderHomePage(snapshot, blockMap, dependentsMap) {
       <!-- Opening Board -->
       <section class="tile hero-identity" aria-labelledby="hero-heading" data-rise style="--i:0">
         <div style="display: grid; gap: 18px;">
-          <h1 id="hero-heading">Telegram source blocks</h1>
+          <h1 id="hero-heading">GramBlocks</h1>
           <p class="hero-lead">Composable source files for Telegram Serverless bots, Mini Apps, and Stars payments. Inspect the code, check dependencies, and install locally.</p>
           <div class="hero-actions">
             <a class="btn btn-dark" href="#catalog">Browse catalog</a>
             <a class="text-link" href="./registry.json">Machine snapshot (registry.json)</a>
           </div>
         </div>
-        ${blockMap.has('callback-router') ? `<form class="callback-demo" id="callback-demo" data-ui>
+        ${blockMap.has('callback-router') ? `<form class="callback-demo" id="callback-demo" data-callback-route="open">
           <h2>Try a callback</h2>
-          <label for="callback-payload">Button payload</label>
+          <p id="callback-fixed" class="callback-fixed">Action is fixed to <code>open</code>. Only the payload is editable (<code>gb:open:&lt;payload&gt;</code>).</p>
+          <label for="callback-payload">Payload</label>
           <div class="callback-demo-row">
-            <input id="callback-payload" type="text" value="profile" maxlength="128" spellcheck="false">
+            <input id="callback-payload" type="text" value="profile" maxlength="128" spellcheck="false" aria-describedby="callback-fixed">
             <button class="btn btn-dark" type="submit">Encode</button>
           </div>
           <output for="callback-payload"><code id="callback-output">gb:open:profile · 15 / 64 bytes</code></output>
@@ -427,7 +498,7 @@ function renderHomePage(snapshot, blockMap, dependentsMap) {
             </select>
             ${
               featuredBlock
-                ? `<a id="explorer-docs-link" class="btn btn-mint" href="./blocks/${encodeURIComponent(featuredBlock.id)}/index.html" style="min-height: 40px; padding: 8px 14px; font-size: var(--step-small);">Open block docs</a>`
+                ? `<a id="explorer-docs-link" class="btn btn-mint" href="./blocks/${encodeURIComponent(featuredBlock.id)}/index.html">Open block docs</a>`
                 : ''
             }
           </div>
@@ -450,14 +521,17 @@ function renderHomePage(snapshot, blockMap, dependentsMap) {
         <div class="ui-foot">
           <div class="ui-meta-row">
             <span id="explorer-deps">${
-              featuredBlock && (featuredBlock.dependencies || []).length
-                ? `Requires: ${escapeHtml(featuredBlock.dependencies.join(', '))}`
+              featuredDeps.length
+                ? `Requires: ${escapeHtml(featuredDeps.join(', '))}`
                 : 'Requires: none (standalone)'
             }</span>
           </div>
-          <div class="ui-cmd">
-            <code id="explorer-cmd">${escapeHtml(defaultExplorerCmd)}</code>
-            <button type="button" id="explorer-copy-cmd" class="btn-copy" data-copy="${escapeHtml(defaultExplorerCmd)}">Copy command</button>
+          <div class="ui-cmd-block">
+            <p class="cmd-requires">Requires the GramBlocks CLI installed in the project</p>
+            <div class="ui-cmd">
+              <code id="explorer-cmd">${escapeHtml(defaultExplorerCmd)}</code>
+              <button type="button" id="explorer-copy-cmd" class="btn-copy" data-copy="${escapeHtml(defaultExplorerCmd)}">Copy command</button>
+            </div>
           </div>
         </div>
       </section>
@@ -478,20 +552,33 @@ function renderHomePage(snapshot, blockMap, dependentsMap) {
       <section class="tile tile-dark span-6" aria-labelledby="quick-pack-heading" data-rise style="--i:3">
         <div style="display: grid; gap: 12px;">
           <h2 id="quick-pack-heading">Local pack install</h2>
-          <p class="dark-muted">GramBlocks is not published to the public npm registry. Pack the CLI tarball locally or run from a workspace checkout; installed files become yours to edit.</p>
+          <p class="dark-muted">GramBlocks is not published to the public npm registry. Pack in the GramBlocks checkout, then install that tarball in the Telegram project.</p>
         </div>
-        <div class="cmd-box">
-          <code id="quick-pack-cmd">npm pack && npm install -D ./gramblocks-*.tgz</code>
-          <button type="button" class="btn-copy" data-copy-target="quick-pack-cmd">Copy command</button>
+        <div class="cmd-step">
+          <p class="cmd-requires">GramBlocks checkout</p>
+          <div class="cmd-box">
+            <code id="quick-pack-cmd">npm pack</code>
+            <button type="button" class="btn-copy" data-copy-target="quick-pack-cmd">Copy command</button>
+          </div>
         </div>
-        <div class="cmd-box">
-          <code id="quick-add-cmd">${escapeHtml(defaultExplorerCmd)}</code>
-          <button type="button" class="btn-copy" data-copy-target="quick-add-cmd">Copy add</button>
+        <div class="cmd-step">
+          <p class="cmd-requires">Telegram project directory. New bot: <code>npm create @tgcloud/bot my-bot</code></p>
+          <div class="cmd-box">
+            <code id="quick-install-cmd">${escapeHtml(installTarballCmd)}</code>
+            <button type="button" class="btn-copy" data-copy-target="quick-install-cmd">Copy command</button>
+          </div>
+        </div>
+        <div class="cmd-step">
+          <p class="cmd-requires">Requires the GramBlocks CLI installed in that project</p>
+          <div class="cmd-box">
+            <code id="quick-add-cmd">${escapeHtml(defaultExplorerCmd)}</code>
+            <button type="button" class="btn-copy" data-copy-target="quick-add-cmd">Copy add</button>
+          </div>
         </div>
       </section>
 
       <!-- Catalog & Discovery Board -->
-      <section id="catalog" class="tile span-12 catalog-header" aria-labelledby="catalog-heading" data-reveal>
+      <section id="catalog" class="tile span-12 catalog-header" aria-labelledby="catalog-heading">
         <div class="catalog-head-top">
           <div>
             <h2 id="catalog-heading">Block registry</h2>
@@ -515,15 +602,13 @@ function renderHomePage(snapshot, blockMap, dependentsMap) {
             <label for="catalog-tier">Verification tier</label>
             <select id="catalog-tier" class="tier-select">
               <option value="all">All tiers</option>
-              <option value="local">local</option>
-              <option value="emulation">emulation</option>
-              <option value="live">live</option>
+              ${tierOptionsHtml}
             </select>
           </div>
         </form>
       </section>
 
-      <div class="span-12 catalog-board" data-reveal>
+      <div class="span-12 catalog-board">
         ${
           blocks.length
             ? catalogRowsHtml
@@ -536,7 +621,7 @@ function renderHomePage(snapshot, blockMap, dependentsMap) {
       </div>
 
       <!-- Second Operational Control: Real Snapshot Dependency & File Ownership Resolver -->
-      <section id="resolver" class="tile span-12" style="padding: 0; background: var(--field-dark); color: var(--field-dark-ink);" data-ui aria-labelledby="resolver-heading" data-reveal>
+      <section id="resolver" class="tile span-12" style="padding: 0; background: var(--field-dark); color: var(--field-dark-ink);" data-ui aria-labelledby="resolver-heading">
         <div class="ui-head">
           <div>
             <h2 id="resolver-heading" style="font-size: var(--step-lead); margin: 0;">Dependency &amp; file install plan</h2>
@@ -582,28 +667,41 @@ function renderHomePage(snapshot, blockMap, dependentsMap) {
           </div>
         </div>
         <div class="ui-foot">
-          <span class="dark-muted" style="font-size: var(--step-small);">Computed directly from snapshot dependencies and file digests.</span>
-          <div class="ui-cmd">
-            <code id="resolver-cmd">${escapeHtml(resolverDefault ? `npx --no -- gramblocks add ${resolverDefault.id}` : 'npx --no -- gramblocks list')}</code>
-            <button type="button" id="resolver-copy" class="btn-copy" data-copy="${escapeHtml(resolverDefault ? `npx --no -- gramblocks add ${resolverDefault.id}` : 'npx --no -- gramblocks list')}">Copy plan command</button>
+          <span class="dark-muted" style="font-size: var(--step-small);">Lexical install order, the same closure the CLI uses, from snapshot dependencies and file digests.</span>
+          <div class="ui-cmd-block">
+            <p class="cmd-requires">Requires the GramBlocks CLI installed in the project</p>
+            <div class="ui-cmd">
+              <code id="resolver-cmd">${escapeHtml(resolverDefault ? `npx --no -- gramblocks add ${resolverDefault.id}` : 'npx --no -- gramblocks list')}</code>
+              <button type="button" id="resolver-copy" class="btn-copy" data-copy="${escapeHtml(resolverDefault ? `npx --no -- gramblocks add ${resolverDefault.id}` : 'npx --no -- gramblocks list')}">Copy plan command</button>
+            </div>
           </div>
         </div>
       </section>
 
       <!-- Install Guidance & Contract Verification -->
-      <section id="install" class="tile span-7" aria-labelledby="install-heading" data-reveal>
+      <section id="install" class="tile span-7" aria-labelledby="install-heading">
         <h2 id="install-heading">Install via local pack</h2>
-        <p>GramBlocks installs source files directly into your Telegram Serverless project so you own, audit, and deploy every module. The package is distributed locally via tarball pack or workspace checkout rather than the public npm registry.</p>
+        <p>GramBlocks is not published to the public npm registry. Pack the CLI in the GramBlocks checkout, then install that tarball in your Telegram Serverless project. Installed source stays in the project for you to edit.</p>
         <ol class="step-list">
           <li>
-            <strong>Create and install a local CLI pack</strong>
+            <strong>Pack in the GramBlocks checkout</strong>
+            <p style="margin-top: 6px;">Run this in the GramBlocks repository. It writes a local tarball and does not publish.</p>
             <div class="cmd-box-light" style="margin-top: 8px;">
-              <code id="step-pack-cmd">npm pack --pack-destination /tmp && npm install -D /tmp/gramblocks-*.tgz</code>
+              <code id="step-pack-cmd">npm pack</code>
               <button type="button" class="btn-copy btn-copy-light" data-copy-target="step-pack-cmd">Copy</button>
             </div>
           </li>
           <li>
-            <strong>Install a block and its dependencies</strong>
+            <strong>Install the tarball in the Telegram project</strong>
+            <p style="margin-top: 6px;">Run this in the project directory. Start a new bot with <code>npm create @tgcloud/bot my-bot</code> if you need one, then install the tarball from the checkout.</p>
+            <div class="cmd-box-light" style="margin-top: 8px;">
+              <code id="step-install-cmd">${escapeHtml(installTarballCmd)}</code>
+              <button type="button" class="btn-copy btn-copy-light" data-copy-target="step-install-cmd">Copy</button>
+            </div>
+          </li>
+          <li>
+            <strong>Add a block and its dependencies</strong>
+            <p class="cmd-requires" style="margin-top: 6px;">Requires the GramBlocks CLI installed in that project.</p>
             <div class="cmd-box-light" style="margin-top: 8px;">
               <code id="step-add-cmd">npx --no -- gramblocks add ${escapeHtml(featuredBlock ? featuredBlock.id : 'example-block')}</code>
               <button type="button" class="btn-copy btn-copy-light" data-copy-target="step-add-cmd">Copy</button>
@@ -616,9 +714,10 @@ function renderHomePage(snapshot, blockMap, dependentsMap) {
         </ol>
       </section>
 
-      <section class="tile tile-dark span-5" aria-labelledby="verification-heading" data-reveal>
+      <section class="tile tile-dark span-5" aria-labelledby="verification-heading">
         <h2 id="verification-heading">Verification tiers</h2>
         <p class="dark-muted">Badges on each block record only what reproducible tests in this snapshot actually support.</p>
+        <p class="dark-muted">${escapeHtml(evidenceSummary(tierCounts, blocks.length))}</p>
         <table class="tier-table">
           <thead>
             <tr>
@@ -637,7 +736,7 @@ function renderHomePage(snapshot, blockMap, dependentsMap) {
             </tr>
             <tr>
               <td><span class="badge badge-ver-live">live</span></td>
-              <td>Reproducible check against the actual Telegram platform with scope recorded.</td>
+              <td>${escapeHtml(liveEvidence)}</td>
             </tr>
           </tbody>
         </table>
@@ -647,10 +746,10 @@ function renderHomePage(snapshot, blockMap, dependentsMap) {
       </section>
 
       <!-- Brand Guidance & Real Raster/SVG Assets -->
-      <section id="brand" class="tile span-6" aria-labelledby="brand-heading" data-reveal>
+      <section id="brand" class="tile span-6" aria-labelledby="brand-heading">
         <h2 id="brand-heading">Brand &amp; independence</h2>
         <p>GramBlocks is an independent open-source project unaffiliated with Telegram. Use interlocking rectangular block geometry and avoid Telegram’s paper-plane mark or brand blue.</p>
-        <div class="brand-swatches" aria-label="Color palette" data-reveal>
+        <div class="brand-swatches" aria-label="Color palette">
           <div class="swatch" style="background: #ffffff; color: #232323;">
             <strong>White</strong>
             <code>#ffffff</code>
@@ -678,17 +777,17 @@ function renderHomePage(snapshot, blockMap, dependentsMap) {
         </div>
       </section>
 
-      <section class="tile span-6" aria-labelledby="brand-assets-heading" data-reveal>
+      <section class="tile span-6" aria-labelledby="brand-assets-heading">
         <h2 id="brand-assets-heading">Brand assets</h2>
         <div class="brand-specimens">
-          <figure class="specimen-frame" data-reveal>
+          <figure class="specimen-frame">
             <img src="./assets/brand/social-preview.png" width="1200" height="630" alt="GramBlocks social preview card showing interlocking block mark and Hanken Grotesk typography">
             <figcaption>
               <span>Social preview</span>
               <span class="tnum">1200 × 630 PNG</span>
             </figcaption>
           </figure>
-          <figure class="specimen-frame" data-reveal>
+          <figure class="specimen-frame">
             <img src="./assets/brand/avatar.png" width="512" height="512" alt="GramBlocks square avatar with interlocking white and mint geometric blocks on dark charcoal">
             <figcaption>
               <span>Square avatar</span>
@@ -718,13 +817,13 @@ function renderHomePage(snapshot, blockMap, dependentsMap) {
 `;
 }
 
-function renderBlockPage(block, index, snapshot, blockMap, dependentsMap) {
+function renderBlockPage(block, index, snapshot, blockMap, dependentsMap, { siteBase = '' } = {}) {
   const blocks = snapshot.blocks || [];
   const prevBlock = index > 0 ? blocks[index - 1] : null;
   const nextBlock = index < blocks.length - 1 ? blocks[index + 1] : null;
 
   const files = block.files || [];
-  const deps = block.dependencies || [];
+  const deps = lexicalDependencies(block);
   const dependents = dependentsMap.get(block.id) || [];
   const closure = resolveDependencyClosure(block.id, blockMap);
   const schemas = extractSchemaSymbols(files);
@@ -733,7 +832,7 @@ function renderBlockPage(block, index, snapshot, blockMap, dependentsMap) {
   const filesTableRows = files
     .map((f, idx) => {
       const anchor = `file-${idx + 1}`;
-      return `<tr data-reveal>
+      return `<tr>
         <td><a href="#${anchor}"><code>${escapeHtml(f.path)}</code></a></td>
         <td class="tnum">${lineCount(f.content)} lines</td>
         <td class="tnum">${utf8Bytes(f.content)} B</td>
@@ -745,7 +844,7 @@ function renderBlockPage(block, index, snapshot, blockMap, dependentsMap) {
   const sourceCardsHtml = files
     .map((f, idx) => {
       const anchor = `file-${idx + 1}`;
-      return `<article id="${anchor}" class="tile span-12 block-source-card" data-ui data-reveal>
+      return `<article id="${anchor}" class="tile span-12 block-source-card" data-ui>
         <div class="ui-head">
           <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px;">
             <code style="font-size: var(--step-body); color: var(--accent);">${escapeHtml(f.path)}</code>
@@ -772,7 +871,9 @@ function renderBlockPage(block, index, snapshot, blockMap, dependentsMap) {
   return `${renderHead({
     title: `${block.name} (${block.id}) — GramBlocks`,
     description: block.description,
-    prefix: '../../'
+    prefix: '../../',
+    pagePath: `blocks/${block.id}/index.html`,
+    siteBase,
   })}
 <body>
   <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -802,37 +903,37 @@ function renderBlockPage(block, index, snapshot, blockMap, dependentsMap) {
       <section class="tile tile-dark span-5" aria-labelledby="install-block-heading" data-rise style="--i:1">
         <div style="display: grid; gap: 10px;">
           <h2 id="install-block-heading" style="font-size: var(--step-lead);">Install command</h2>
-          <p class="dark-muted" style="font-size: var(--step-small);">Use a local CLI pack tarball or workspace checkout. Copies owned files into your repo without touching existing handlers.</p>
+          <p class="cmd-requires">Requires the GramBlocks CLI installed in the project. Pack it with <code>npm pack</code> in the GramBlocks checkout, then install the tarball in the Telegram project. See the <a href="../../index.html#install">install guide</a>.</p>
           <div class="cmd-box">
             <code id="block-install-cmd">${escapeHtml(installCmd)}</code>
             <button type="button" class="btn-copy" data-copy-target="block-install-cmd">Copy command</button>
           </div>
         </div>
-        <dl class="snapshot-dl block-meta-dl" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
-          <div style="background: var(--field-dark-surface);">
-            <dt style="color: var(--field-dark-muted);">Block ID</dt>
-            <dd style="font-size: var(--step-body);"><code>${escapeHtml(block.id)}</code></dd>
+        <dl class="snapshot-dl block-meta-dl">
+          <div>
+            <dt>Block ID</dt>
+            <dd><code>${escapeHtml(block.id)}</code></dd>
           </div>
-          <div style="background: var(--field-dark-surface);">
-            <dt style="color: var(--field-dark-muted);">Version</dt>
-            <dd style="font-size: var(--step-body);">v${escapeHtml(block.version)}</dd>
+          <div>
+            <dt>Version</dt>
+            <dd class="tnum">v${escapeHtml(block.version)}</dd>
           </div>
-          <div style="background: var(--field-dark-surface);">
-            <dt style="color: var(--field-dark-muted);">Files</dt>
-            <dd style="font-size: var(--step-body);">${files.length}</dd>
+          <div>
+            <dt>Files</dt>
+            <dd class="tnum">${files.length}</dd>
           </div>
         </dl>
       </section>
 
       <!-- Dependencies & Reverse Dependents -->
-      <section class="tile span-6" aria-labelledby="deps-heading" data-reveal>
+      <section class="tile span-6" aria-labelledby="deps-heading">
         <h2 id="deps-heading">Dependencies &amp; install order</h2>
-        <p>Ordered install closure resolved from <code>registry.json</code>:</p>
+        <p>Ordered install closure from <code>registry.json</code>, using the CLI's lexical dependency order:</p>
         <ol class="step-list">
           ${closure
             .map((b) => {
               const isSelf = b.id === block.id;
-              return `<li data-reveal>
+              return `<li>
                 <a href="${isSelf ? '#block-heading' : `../${encodeURIComponent(b.id)}/index.html`}"><strong>${escapeHtml(b.name)}</strong></a>
                 (<code>${escapeHtml(b.id)}</code>, v${escapeHtml(b.version)})
                 ${isSelf ? '— target block' : '— required dependency'}
@@ -865,10 +966,10 @@ function renderBlockPage(block, index, snapshot, blockMap, dependentsMap) {
       </section>
 
       <!-- Integration Instructions & Sources -->
-      <section class="tile span-6" aria-labelledby="integration-heading" data-reveal>
+      <section class="tile span-6" aria-labelledby="integration-heading">
         <h2 id="integration-heading">Integration steps</h2>
         <ol class="step-list">
-          ${(block.integration || []).map((step) => `<li data-reveal>${escapeHtml(step)}</li>`).join('') || '<li>Wire exported functions into your Telegram Serverless project.</li>'}
+          ${(block.integration || []).map((step) => `<li>${escapeHtml(step)}</li>`).join('') || '<li>Wire exported functions into your Telegram Serverless project.</li>'}
         </ol>
         ${
           schemas.length
@@ -877,9 +978,9 @@ function renderBlockPage(block, index, snapshot, blockMap, dependentsMap) {
         }
         ${
           sourcesHtml
-            ? `<div style="display: grid; gap: 6px;">
-                <strong style="font-size: var(--step-small);">Reference documentation</strong>
-                <ul style="padding-left: 18px; display: grid; gap: 4px; font-size: var(--step-small);">
+            ? `<div class="reference-block">
+                <strong>Reference documentation</strong>
+                <ul class="reference-links">
                   ${sourcesHtml}
                 </ul>
               </div>`
@@ -888,9 +989,9 @@ function renderBlockPage(block, index, snapshot, blockMap, dependentsMap) {
       </section>
 
       <!-- File Inventory Table -->
-      <section id="files" class="tile span-12" aria-labelledby="files-heading" data-reveal>
+      <section id="files" class="tile span-12" aria-labelledby="files-heading">
         <h2 id="files-heading">Owned files &amp; SHA-256 digests</h2>
-        <div style="overflow-x: auto;">
+        <div class="table-scroll">
           <table class="data-table">
             <thead>
               <tr>
@@ -911,25 +1012,25 @@ function renderBlockPage(block, index, snapshot, blockMap, dependentsMap) {
       ${sourceCardsHtml}
 
       <!-- Prev / Next Pager -->
-      <nav class="span-12 block-pager" aria-label="Adjacent blocks" data-reveal>
+      <nav class="span-12 block-pager" aria-label="Adjacent blocks">
         ${
           prevBlock
-            ? `<a class="pager-tile" data-reveal href="../${encodeURIComponent(prevBlock.id)}/index.html">
+            ? `<a class="pager-tile" href="../${encodeURIComponent(prevBlock.id)}/index.html">
                 <span style="font-size: var(--step-small); color: var(--muted);">Previous block</span>
                 <strong>${escapeHtml(prevBlock.name)}</strong>
               </a>`
-            : `<a class="pager-tile" data-reveal href="../../index.html#catalog">
+            : `<a class="pager-tile" href="../../index.html#catalog">
                 <span style="font-size: var(--step-small); color: var(--muted);">Registry index</span>
                 <strong>All blocks</strong>
               </a>`
         }
         ${
           nextBlock
-            ? `<a class="pager-tile" data-reveal href="../${encodeURIComponent(nextBlock.id)}/index.html">
+            ? `<a class="pager-tile" href="../${encodeURIComponent(nextBlock.id)}/index.html">
                 <span style="font-size: var(--step-small); color: var(--muted);">Next block</span>
                 <strong>${escapeHtml(nextBlock.name)}</strong>
               </a>`
-            : `<a class="pager-tile" data-reveal href="../../index.html#catalog">
+            : `<a class="pager-tile" href="../../index.html#catalog">
                 <span style="font-size: var(--step-small); color: var(--muted);">Registry index</span>
                 <strong>All blocks</strong>
               </a>`
@@ -946,7 +1047,7 @@ function renderBlockPage(block, index, snapshot, blockMap, dependentsMap) {
 `;
 }
 
-function renderBlocksIndexPage(snapshot) {
+function renderBlocksIndexPage(snapshot, { siteBase = '' } = {}) {
   const blocks = snapshot.blocks || [];
   const items = blocks
     .map(
@@ -960,7 +1061,9 @@ function renderBlocksIndexPage(snapshot) {
   return `${renderHead({
     title: 'Blocks Index — GramBlocks',
     description: 'Index of all source blocks in the GramBlocks registry snapshot.',
-    prefix: '../'
+    prefix: '../',
+    pagePath: 'blocks/index.html',
+    siteBase,
   })}
 <body>
   <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -984,7 +1087,8 @@ function renderBlocksIndexPage(snapshot) {
 }
 
 function main() {
-  const { registryPath, outDir } = parseCliArgs(process.argv.slice(2));
+  const { registryPath, outDir, siteBase } = parseCliArgs(process.argv.slice(2));
+  const siteOptions = { siteBase, packFile: readPackFilename() };
   if (!existsSync(registryPath)) {
     console.error(`Registry snapshot not found: ${registryPath}`);
     console.error('Run `npm run build:registry` first or pass --registry <path>.');
@@ -1043,8 +1147,8 @@ function main() {
   if (callbackSource) writeFileSync(resolve(outDir, 'assets/callback-router.js'), callbackSource.content, 'utf8');
 
   // Build homepage & blocks index
-  writeFileSync(resolve(outDir, 'index.html'), renderHomePage(snapshot, blockMap, dependentsMap), 'utf8');
-  writeFileSync(resolve(outDir, 'blocks/index.html'), renderBlocksIndexPage(snapshot), 'utf8');
+  writeFileSync(resolve(outDir, 'index.html'), renderHomePage(snapshot, blockMap, dependentsMap, siteOptions), 'utf8');
+  writeFileSync(resolve(outDir, 'blocks/index.html'), renderBlocksIndexPage(snapshot, siteOptions), 'utf8');
 
   // Build per-block documentation and source pages
   blocks.forEach((block, idx) => {
@@ -1053,12 +1157,14 @@ function main() {
     writeFileSync(resolve(dir, 'source.json'), JSON.stringify(block.files.map(({ content }) => content)));
     writeFileSync(
       resolve(dir, 'index.html'),
-      renderBlockPage(block, idx, snapshot, blockMap, dependentsMap),
+      renderBlockPage(block, idx, snapshot, blockMap, dependentsMap, siteOptions),
       'utf8'
     );
   });
 
-  console.log(`Built GramBlocks static site (${blocks.length} blocks) -> ${outDir}`);
+  console.log(
+    `Built GramBlocks static site (${blocks.length} blocks) -> ${outDir}${siteBase ? ` (canonical ${siteBase})` : ' (portable relative URLs)'}`
+  );
 }
 
 main();

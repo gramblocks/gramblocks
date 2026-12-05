@@ -111,39 +111,11 @@
   }
   bindCopyButtons();
 
-  // Scroll reveal (one-shot, no-JS safe)
-  const revealEls = [...document.querySelectorAll('[data-reveal]')];
-  if (revealEls.length && 'IntersectionObserver' in window) {
-    const io = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) {
-            entry.target.classList.add('is-in');
-            io.unobserve(entry.target);
-          }
-        }
-      },
-      { rootMargin: '0px 0px -8% 0px', threshold: 0.05 }
-    );
-    revealEls.forEach((el) => io.observe(el));
-    // Ensure elements already near top reveal promptly
-    setTimeout(() => {
-      const vh = window.innerHeight || 900;
-      revealEls.forEach((el) => {
-        if (el.getBoundingClientRect().top < vh * 1.05) {
-          el.classList.add('is-in');
-          io.unobserve(el);
-        }
-      });
-    }, 120);
-  } else {
-    revealEls.forEach((el) => el.classList.add('is-in'));
-  }
-
   const callbackDemo = document.getElementById('callback-demo');
   if (callbackDemo && window.location.protocol !== 'file:') {
     const payload = document.getElementById('callback-payload');
     const output = document.getElementById('callback-output');
+    const route = callbackDemo.getAttribute('data-callback-route') || 'open';
     let request = 0;
     callbackDemo.addEventListener('submit', async (event) => {
       event.preventDefault();
@@ -151,7 +123,7 @@
       try {
         const { encodeCallbackData, utf8ByteLength } = await import('./callback-router.js');
         if (current !== request) return;
-        const encoded = encodeCallbackData('open', payload.value);
+        const encoded = encodeCallbackData(route, payload.value);
         output.textContent = `${encoded} · ${utf8ByteLength(encoded)} / 64 bytes`;
       } catch (error) {
         if (current === request) output.textContent = error.message;
@@ -254,10 +226,10 @@
     if (explorerCopyCmd) explorerCopyCmd.setAttribute('data-copy', cmd);
 
     if (explorerDeps) {
-      explorerDeps.textContent =
-        block.dependencies && block.dependencies.length
-          ? `Requires: ${block.dependencies.join(', ')}`
-          : 'Requires: none (standalone)';
+      const deps = [...(block.dependencies || [])].sort();
+      explorerDeps.textContent = deps.length
+        ? `Requires: ${deps.join(', ')}`
+        : 'Requires: none (standalone)';
     }
 
     if (explorerDocsLink) {
@@ -316,6 +288,11 @@
       announce(`Inspecting ${id} in source explorer`);
     });
   });
+
+  // Server-rendered file tabs have no listeners until this runs.
+  if (explorerRoot && blockMap.has(activeBlockId)) {
+    renderExplorer(activeBlockId, 0);
+  }
 
   // 2. Catalog Search & Filter (progressive enhancement)
   const searchInput = document.getElementById('catalog-search');
@@ -383,7 +360,9 @@
     const initCat = initialParams.get('category') || 'all';
     const initTier = initialParams.get('tier') || 'all';
     if (searchInput && initQ) searchInput.value = initQ;
-    if (tierSelect && ['all', 'local', 'emulation', 'live'].includes(initTier)) tierSelect.value = initTier;
+    if (tierSelect && [...tierSelect.options].some((option) => option.value === initTier)) {
+      tierSelect.value = initTier;
+    }
     const validCats = new Set(catButtons.map((b) => b.getAttribute('data-category-btn')));
     setCategory(validCats.has(initCat) ? initCat : 'all', false);
 
@@ -435,7 +414,8 @@
       const b = blockMap.get(id);
       if (!b) return;
       visiting.add(id);
-      for (const dep of b.dependencies || []) {
+      // Same lexical dependency order as lib/registry.js resolveBlocks.
+      for (const dep of [...(b.dependencies || [])].sort()) {
         visit(dep);
       }
       visiting.delete(id);
