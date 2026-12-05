@@ -275,7 +275,13 @@ export function createCallbackRouter(options) {
         answer,
       };
 
-      const result = await registration.handler(ctx);
+      let result;
+      try {
+        result = await registration.handler(ctx);
+      } catch (error) {
+        if (!answered) await answer("This action could not be completed.", true).catch(() => {});
+        throw error;
+      }
       if (!answered) {
         await answer();
       }

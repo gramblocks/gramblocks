@@ -3,7 +3,7 @@
   "name": "Callback router",
   "description": "Route Telegram callback_query updates by compact UTF-8 callback_data with optional actor and chat binding checks.",
   "category": "bot",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "dependencies": [],
   "integration": [
     "Copy tgcloud/lib/gramblocks/callback-router.js into the project.",

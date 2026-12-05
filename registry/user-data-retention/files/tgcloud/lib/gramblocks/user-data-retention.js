@@ -78,15 +78,14 @@ export async function exportUserData(options) {
   } = options || {};
   assertDb(db);
   assertUserId(userId);
-  if (!Array.isArray(sources) || sources.length === 0) throw new Error("sources required");
+  const selected = normalizeSources(sources);
 
   /** @type {Record<string, object[]>} */
   const data = {};
   /** @type {{ name: string, count: number, truncated: boolean }[]} */
   const summary = [];
 
-  for (const source of sources) {
-    const { table, userIdColumn, name, limit } = normalizeSource(source);
+  for (const { table, userIdColumn, name, limit } of selected) {
     const rows = await db.all(
       `SELECT * FROM ${table} WHERE ${userIdColumn} = :user_id LIMIT :limit`,
       { ":user_id": userId, ":limit": limit + 1 },
@@ -124,12 +123,11 @@ export async function deleteUserData(options) {
   } = options || {};
   assertDb(db);
   assertUserId(userId);
-  if (!Array.isArray(sources) || sources.length === 0) throw new Error("sources required");
+  const selected = normalizeSources(sources);
 
   /** @type {{ name: string, deleted: number, remaining: boolean }[]} */
   const summary = [];
-  for (const source of sources) {
-    const { table, userIdColumn, name, limit } = normalizeSource(source);
+  for (const { table, userIdColumn, name, limit } of selected) {
     // Bounded delete: remove at most `limit` matching rows per call.
     const deleted = await db.run(
       `DELETE FROM ${table}
@@ -177,6 +175,15 @@ function normalizeSource(source) {
     throw new Error("source.limit must be an integer 1..5000");
   }
   return { name, table, userIdColumn, limit };
+}
+
+function normalizeSources(sources) {
+  if (!Array.isArray(sources) || sources.length === 0) throw new Error("sources required");
+  const normalized = sources.map(normalizeSource);
+  if (new Set(normalized.map(({ name }) => name)).size !== normalized.length) {
+    throw new Error("source names must be unique");
+  }
+  return normalized;
 }
 
 /**
