@@ -1,0 +1,21 @@
+{
+  "id": "media-intake",
+  "name": "Media intake",
+  "description": "Validate Telegram file attachments against Bot API and policy bounds, resolve getFile paths safely, and cache file_unique_id/file_id metadata for reuse.",
+  "category": "bot",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Copy tgcloud/lib/gramblocks/media-intake.js and media-intake-schema.js; re-export gbMediaAssets from tgcloud/schema.js and migrate.",
+    "In a voice/AI or content handler: const ext = extractMediaAttachment(message); if (!ext.ok) return; const check = validateMediaIntake(ext.media, { allowedKinds: ['voice', 'audio'], maxBytes: 20 * 1024 * 1024, maxDurationSec: 300 }); if (!check.valid) return;",
+    "Check cache before downloading/transcribing: const cached = await findReusableMedia({ db, fileUniqueId: ext.media.fileUniqueId }); if (!cached) { const file = await resolveTelegramFile({ apiInjected, fileId: ext.media.fileId }); /* process file.filePath */ } await recordMediaAsset({ db, media: ext.media, ownerUserId: message.from?.id, meta: { transcriptId } });",
+    "Re-send cached media without re-uploading via buildReuseSendPayload(cached, { chatId })."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#getfile",
+    "https://core.telegram.org/bots/api#file",
+    "https://core.telegram.org/bots/api#voice",
+    "https://core.telegram.org/bots/api#photosize"
+  ],
+  "verification": ["local", "emulation"]
+}

@@ -1,0 +1,20 @@
+{
+  "id": "locale-catalog",
+  "name": "Locale catalog",
+  "description": "Locale-aware message catalog with BCP-47 fallback, pluralization, and single-pass interpolation that preserves HTML/MarkdownV2 escaping boundaries.",
+  "category": "bot",
+  "version": "0.1.0",
+  "dependencies": ["html-format"],
+  "integration": [
+    "Install html-format first.",
+    "Copy tgcloud/lib/gramblocks/locale-catalog.js into the project.",
+    "Define localized templates and render Bot API messages: const catalog = createMessageCatalog({ defaultLocale: 'en', messages: { en: { welcome: 'Hi, <b>{name}</b>!' }, es: { welcome: 'Hola, <b>{name}</b>!' } } }); const locale = resolveUserLocale(message, { supportedLocales: catalog.supportedLocales }); await api.sendMessage(catalog.toSendMessage(message.chat.id, 'welcome', { name: message.from.first_name }, { locale }));",
+    "Untrusted variables are always escaped for the active parse mode; wrap pre-built html-format fragments with trustedHtml(bold(label)) only when intentionally injecting markup."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#html-style",
+    "https://core.telegram.org/bots/api#markdownv2-style",
+    "https://core.telegram.org/bots/api#user"
+  ],
+  "verification": ["local"]
+}

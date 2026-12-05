@@ -1,0 +1,19 @@
+{
+  "id": "media-group-collector",
+  "name": "Media group collector",
+  "description": "Collect Telegram media_group_id album updates per chat and forum topic with bounded writes and explicit atomic flush.",
+  "category": "bot",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Copy tgcloud/lib/gramblocks/media-group-collector.js and media-group-collector-schema.js; re-export gbMediaGroupItems from tgcloud/schema.js and migrate.",
+    "In handlers/message.js, when message.media_group_id is set: const res = await collectMediaGroupItem({ db, message }); if (!res.collected && res.reason === 'group_item_limit') { /* handle overflow */ }.",
+    "Flush explicitly from a follow-up trigger or drain endpoint (no background timers in Serverless): const flushed = await flushMediaGroup({ db, chatId: message.chat.id, messageThreadId: message.message_thread_id, mediaGroupId: message.media_group_id, minQuietMs: 1500 }); if (flushed.flushed) { const album = buildInputMediaAlbum(flushed.items); if (album.ok) await api.sendMediaGroup({ chat_id: targetChatId, media: album.media }); }."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#message",
+    "https://core.telegram.org/bots/api#sendmediagroup",
+    "https://core.telegram.org/bots/serverless"
+  ],
+  "verification": ["local", "emulation"]
+}
