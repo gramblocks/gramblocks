@@ -31,7 +31,7 @@ const FORBIDDEN_HEADER_NAMES = new Set([
 ]);
 
 /**
- * @typedef {(url: string, init: { method: string, headers: Record<string, string>, body?: string, signal?: unknown }) => Promise<{
+ * @typedef {(url: string, init: { method: string, headers: Record<string, string>, body?: string, signal?: unknown, redirect: "error" }) => Promise<{
  *   status: number,
  *   ok?: boolean,
  *   headers?: Record<string, string> | { get?: (name: string) => string | null },
@@ -63,7 +63,7 @@ export function parseTrustedHttpsBase(baseUrl) {
   }
 
   const hostname = match[1].toLowerCase();
-  const port = match[2] ?? null;
+  const port = match[2] === undefined ? null : String(Number(match[2]));
   const rawPath = match[3] ?? "";
 
   assertPublicHostname(hostname);
@@ -302,8 +302,18 @@ export function createOutboundJsonClient(config) {
 
       const queryString = buildQueryString(query);
       const targetUrl = `${base.origin}${base.basePath}${normalizedPath}${queryString}`;
+      const effectiveTimeoutMs =
+        timeoutMs !== undefined ? clampInt(timeoutMs, 50, MAX_TIMEOUT_MS) : defaultTimeoutMs;
+      const expires = Date.now() + effectiveTimeoutMs;
 
-      const dynamicHeaders = getHeaders ? sanitizeHeaders(await getHeaders()) : {};
+      let dynamicHeaders;
+      try {
+        dynamicHeaders = getHeaders
+          ? sanitizeHeaders(await raceWithTimeout(Promise.resolve(getHeaders()), effectiveTimeoutMs, () => {}))
+          : {};
+      } catch {
+        return { ok: false, status: null, retryable: false, retryAfterSec: null, reason: "header_provider_error" };
+      }
       const extraHeaders = sanitizeHeaders(reqHeaders);
       const mergedHeaders = {
         accept: "application/json",
@@ -312,11 +322,6 @@ export function createOutboundJsonClient(config) {
         ...extraHeaders,
         ...(serializedBody !== undefined ? { "content-type": "application/json" } : {}),
       };
-
-      const effectiveTimeoutMs =
-        timeoutMs !== undefined
-          ? clampInt(timeoutMs, 50, MAX_TIMEOUT_MS)
-          : defaultTimeoutMs;
 
       const controller =
         typeof globalThis.AbortController === "function"
@@ -329,10 +334,11 @@ export function createOutboundJsonClient(config) {
           fetchInjected(targetUrl, {
             method: upperMethod,
             headers: mergedHeaders,
+            redirect: "error",
             ...(serializedBody !== undefined ? { body: serializedBody } : {}),
             ...(controller ? { signal: controller.signal } : {}),
           }),
-          effectiveTimeoutMs,
+          Math.max(1, expires - Date.now()),
           () => controller?.abort?.(),
         );
       } catch (err) {
@@ -377,7 +383,11 @@ export function createOutboundJsonClient(config) {
 
       let rawText;
       try {
-        rawText = await readBoundedText(response, maxResponseBytes);
+        rawText = await raceWithTimeout(
+          readBoundedText(response, maxResponseBytes),
+          Math.max(1, expires - Date.now()),
+          () => controller?.abort?.(),
+        );
       } catch (err) {
         const reason = err instanceof Error ? err.message : "response_read_failed";
         return {
@@ -454,9 +464,6 @@ function assertPublicHostname(hostname) {
   if (hostname.includes("[") || hostname.includes("]")) {
     throw new Error("IPv6 literals are not allowed");
   }
-  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(hostname) || /^\d+$/.test(hostname)) {
-    throw new Error("IPv4/numeric host literals are not allowed");
-  }
   if (
     hostname === "localhost" ||
     hostname.endsWith(".localhost") ||
@@ -470,6 +477,11 @@ function assertPublicHostname(hostname) {
     throw new Error("hostname must be a fully-qualified public domain");
   }
   const labels = hostname.split(".");
+  // URL parsers treat numeric final labels as possible IPv4 literals,
+  // including non-decimal and abbreviated spellings.
+  if (/^(?:\d+|0x[0-9a-f]*)$/.test(labels.at(-1))) {
+    throw new Error("IPv4/numeric host literals are not allowed");
+  }
   for (const label of labels) {
     if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) {
       throw new Error(`invalid hostname label: ${label}`);
@@ -565,7 +577,6 @@ async function readBoundedText(response, maxBytes) {
         if (bytes) {
           totalBytes += bytes.byteLength;
           if (totalBytes > maxBytes) {
-            await reader.cancel?.().catch(() => {});
             throw new Error("response_too_large");
           }
           text += decoder.decode(bytes, { stream: true });
@@ -574,7 +585,7 @@ async function readBoundedText(response, maxBytes) {
       text += decoder.decode();
       return text;
     } finally {
-      reader.cancel?.().catch(() => {});
+      Promise.resolve(reader.cancel?.()).catch(() => {});
     }
   }
 

@@ -205,10 +205,21 @@ function fakeStyle() {
     setProperty(name, value) {
       props.set(name, value);
     },
+    removeProperty(name) {
+      props.delete(name);
+    },
   };
 }
 
 describe("mini-app-rpc", () => {
+  it("bounds the aggregate input and rejects reserved keys at any depth", () => {
+    const expanded = { a: { x: 1, y: 2 }, b: { x: 1, y: 2 } };
+    assert.equal(boundInput(expanded, { maxKeys: 2, maxValues: 6 }).code, "INPUT_TOO_LARGE");
+    assert.equal(boundInput(expanded, { maxKeys: 2, maxValues: 7 }).ok, true);
+    assert.equal(boundInput(JSON.parse('{"a":{"__proto__":{}}}')).code, "BAD_KEY");
+    assert.equal(boundInput({ a: { constructor: 1 } }).code, "BAD_KEY");
+  });
+
   it("promisifies Serverless.call and maps EndpointError", async () => {
     const { webApp, calls } = fakeServerlessWebApp();
     const result = await callEndpoint(webApp, "getProfile", { lang: "en" });
@@ -273,6 +284,7 @@ describe("mini-app-authz", () => {
   it("requires initData.user and enforces ownership", () => {
     assert.equal(readInitUser({}), null);
     assert.equal(readInitUser({ initData: { user: { id: -1 } } }), null);
+    assert.equal(readInitUser({ initData: { user: { id: Number.MAX_SAFE_INTEGER + 1 } } }), null);
 
     const user = requireInitUser(
       { initData: { user: { id: 7, first_name: "Ann" } } },
@@ -294,7 +306,10 @@ describe("mini-app-authz", () => {
           ownerId: 9,
           EndpointError: FakeEndpointError,
         }),
-      (err) => err.parameters.code === "FORBIDDEN_OWNER",
+      (err) => {
+        assert.deepEqual(err.parameters, { code: "FORBIDDEN_OWNER" });
+        return true;
+      },
     );
 
     assert.throws(
@@ -304,7 +319,10 @@ describe("mini-app-authz", () => {
           99,
           FakeEndpointError,
         ),
-      (err) => err.parameters.code === "USER_MISMATCH",
+      (err) => {
+        assert.deepEqual(err.parameters, { code: "USER_MISMATCH" });
+        return true;
+      },
     );
 
     assert.equal(
@@ -365,6 +383,25 @@ describe("mini-app-invoice", () => {
 });
 
 describe("mini-app-theme-viewport", () => {
+  it("clears stale theme values and leaves older-client inset fallbacks intact", () => {
+    const webApp = fakeThemeWebApp({ themeParams: { accent_text_color: "#aabbcc" } });
+    webApp.isVersionAtLeast = () => false;
+    const style = fakeStyle();
+    style.setProperty("--tg-safe-area-inset-top", "19px");
+    applyThemeViewport(webApp, style);
+    assert.equal(style.props.get("--tg-theme-accent-text-color"), "#aabbcc");
+    assert.equal(style.props.get("--tg-safe-area-inset-top"), "19px");
+    delete webApp.themeParams.accent_text_color;
+    applyThemeViewport(webApp, style);
+    assert.equal(style.props.has("--tg-theme-accent-text-color"), false);
+
+    assert.throws(() => bindThemeViewport(webApp, {
+      root: { style },
+      onChange() { throw new Error("initial render failed"); },
+    }), /initial render failed/);
+    assert.equal(webApp.listenerCount("themeChanged"), 0);
+  });
+
   it("applies CSS vars and disposes listeners", () => {
     assert.equal(themeCssVar("bg_color"), "--tg-theme-bg-color");
 
@@ -448,6 +485,34 @@ describe("mini-app-start-param", () => {
 });
 
 describe("mini-app-storage-queue", () => {
+  it("does not reorder native operations after an ambiguous timeout", async () => {
+    let finishWrite;
+    let reads = 0;
+    const queue = createStorageQueue({
+      setItem(_key, _value, callback) { finishWrite = callback; },
+      getItem(_key, callback) { reads += 1; callback(null, "saved"); },
+    }, { timeoutMs: 10, retries: 2 });
+    const write = queue.setItem("a", "saved");
+    const pendingRead = queue.getItem("a");
+    await Promise.all([
+      assert.rejects(write, { cause: "STORAGE_TIMEOUT" }),
+      assert.rejects(pendingRead, { cause: "STORAGE_OUTCOME_UNKNOWN" }),
+    ]);
+    assert.equal(reads, 0);
+    finishWrite(null, true);
+    assert.equal((await queue.getItem("a")).value, "saved");
+    assert.equal(reads, 1);
+  });
+
+  it("does not retry permanent storage errors", async () => {
+    let calls = 0;
+    const queue = createStorageQueue({
+      getItem(_key, callback) { calls += 1; callback("RESTORE_REQUIRED"); },
+    }, { retries: 3 });
+    await assert.rejects(queue.getItem("a"), /RESTORE_REQUIRED/);
+    assert.equal(calls, 1);
+  });
+
   it("serializes writes and retries transient failures", async () => {
     const backend = fakeStorage({ failTimes: 1 });
     const queue = createStorageQueue(backend, { retries: 1 });

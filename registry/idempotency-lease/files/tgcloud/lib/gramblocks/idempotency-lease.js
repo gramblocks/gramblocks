@@ -29,21 +29,26 @@
  */
 export async function beginIdempotencyLease(options) {
   const { db, scope, key, owner, leaseMs, now = Date.now() } = options || {};
-  assertCommon({ db, scope, key });
-  if (typeof owner !== "string" || owner.length === 0 || owner.length > 128) {
-    throw new Error("owner must be a non-empty string ≤ 128 chars");
-  }
-  if (!Number.isInteger(leaseMs) || leaseMs < 1) throw new Error("leaseMs must be a positive integer");
+  assertCommon({ db, scope, key, owner, now });
+  if (!Number.isSafeInteger(leaseMs) || leaseMs < 1) throw new Error("leaseMs must be a positive integer");
 
   const expires = now + leaseMs;
-  const inserted = await db.run(
+  if (!Number.isSafeInteger(expires)) throw new Error("lease expiration exceeds the supported range");
+  const acquired = await db.run(
     `INSERT INTO gb_idempotency (
        scope, idem_key, status, lease_owner, lease_expires_at, result_json, created_at, updated_at
      ) VALUES (
        :scope, :key, 'leased', :owner, :expires, NULL, :now, :now
      )
-     ON CONFLICT(scope, idem_key) DO NOTHING
-     RETURNING status, result_json, lease_expires_at`,
+     ON CONFLICT(scope, idem_key) DO UPDATE SET
+       status = 'leased',
+       lease_owner = excluded.lease_owner,
+       lease_expires_at = excluded.lease_expires_at,
+       result_json = NULL,
+       updated_at = excluded.updated_at
+     WHERE gb_idempotency.status = 'aborted'
+       OR (gb_idempotency.status = 'leased'
+         AND (gb_idempotency.lease_expires_at IS NULL OR gb_idempotency.lease_expires_at <= :now))`,
     {
       ":scope": scope,
       ":key": key,
@@ -53,12 +58,12 @@ export async function beginIdempotencyLease(options) {
     },
   );
 
-  if (inserted.rowsAffected > 0) {
+  if (acquired.rowsAffected > 0) {
     return { outcome: "acquired", leaseExpiresAt: expires };
   }
 
   const existing = await db.get(
-    `SELECT status, lease_owner, lease_expires_at, result_json
+    `SELECT status, lease_expires_at, result_json
      FROM gb_idempotency WHERE scope = :scope AND idem_key = :key`,
     { ":scope": scope, ":key": key },
   );
@@ -70,37 +75,6 @@ export async function beginIdempotencyLease(options) {
       outcome: "committed",
       result: existing.result_json == null ? null : JSON.parse(String(existing.result_json)),
     };
-  }
-
-  const leaseExpired =
-    existing.status === "leased" &&
-    (existing.lease_expires_at == null || Number(existing.lease_expires_at) <= now);
-
-  if (leaseExpired || existing.status === "aborted") {
-    const stolen = await db.run(
-      `UPDATE gb_idempotency
-       SET status = 'leased',
-           lease_owner = :owner,
-           lease_expires_at = :expires,
-           result_json = NULL,
-           updated_at = :now
-       WHERE scope = :scope AND idem_key = :key
-         AND (
-           status = 'aborted'
-           OR (status = 'leased' AND (lease_expires_at IS NULL OR lease_expires_at <= :now))
-         )
-       RETURNING status, lease_expires_at`,
-      {
-        ":owner": owner,
-        ":expires": expires,
-        ":now": now,
-        ":scope": scope,
-        ":key": key,
-      },
-    );
-    if (stolen.rowsAffected > 0) {
-      return { outcome: "acquired", leaseExpiresAt: expires };
-    }
   }
 
   return { outcome: "in_flight", leaseExpiresAt: Number(existing.lease_expires_at ?? 0) };
@@ -119,8 +93,7 @@ export async function beginIdempotencyLease(options) {
  */
 export async function commitIdempotencyLease(options) {
   const { db, scope, key, owner, result = null, now = Date.now() } = options || {};
-  assertCommon({ db, scope, key });
-  if (typeof owner !== "string" || owner.length === 0) throw new Error("owner is required");
+  assertCommon({ db, scope, key, owner, now });
 
   const payload = JSON.stringify(result);
   const updated = await db.run(
@@ -131,7 +104,7 @@ export async function commitIdempotencyLease(options) {
          lease_expires_at = NULL,
          updated_at = :now
      WHERE scope = :scope AND idem_key = :key
-       AND status = 'leased' AND lease_owner = :owner
+       AND status = 'leased' AND lease_owner = :owner AND lease_expires_at > :now
      RETURNING status, result_json`,
     {
       ":result": payload,
@@ -144,7 +117,8 @@ export async function commitIdempotencyLease(options) {
 
   if (updated.rowsAffected === 0) {
     const row = await db.get(
-      `SELECT status, lease_owner, result_json FROM gb_idempotency WHERE scope = :scope AND idem_key = :key`,
+      `SELECT status, lease_owner, lease_expires_at, result_json
+       FROM gb_idempotency WHERE scope = :scope AND idem_key = :key`,
       { ":scope": scope, ":key": key },
     );
     if (row?.status === "committed") {
@@ -152,6 +126,9 @@ export async function commitIdempotencyLease(options) {
         outcome: "already_committed",
         result: row.result_json == null ? null : JSON.parse(String(row.result_json)),
       };
+    }
+    if (row?.status === "leased" && row.lease_owner === owner && !(row.lease_expires_at > now)) {
+      return { outcome: "rejected", reason: "lease_expired" };
     }
     return { outcome: "rejected", reason: "not_lease_owner_or_missing" };
   }
@@ -172,7 +149,7 @@ export async function commitIdempotencyLease(options) {
  */
 export async function abortIdempotencyLease(options) {
   const { db, scope, key, owner, now = Date.now() } = options || {};
-  assertCommon({ db, scope, key });
+  assertCommon({ db, scope, key, owner, now });
   const updated = await db.run(
     `UPDATE gb_idempotency
      SET status = 'aborted', lease_owner = NULL, lease_expires_at = NULL, updated_at = :now
@@ -183,10 +160,10 @@ export async function abortIdempotencyLease(options) {
 }
 
 /**
- * @param {{ db: SdkDb, scope: string, key: string }} input
+ * @param {{ db: SdkDb, scope: string, key: string, owner: string, now: number }} input
  */
 function assertCommon(input) {
-  const { db, scope, key } = input;
+  const { db, scope, key, owner, now } = input;
   if (!db || typeof db.run !== "function" || typeof db.get !== "function") {
     throw new Error("db with run/get is required");
   }
@@ -196,4 +173,8 @@ function assertCommon(input) {
   if (typeof key !== "string" || key.length === 0 || key.length > 256) {
     throw new Error("key must be a non-empty string ≤ 256 chars");
   }
+  if (typeof owner !== "string" || owner.length === 0 || owner.length > 128) {
+    throw new Error("owner must be a non-empty string ≤ 128 chars");
+  }
+  if (!Number.isSafeInteger(now)) throw new Error("now must be an integer in milliseconds");
 }

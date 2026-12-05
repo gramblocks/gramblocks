@@ -51,16 +51,18 @@ export async function consumeUsageQuota(options) {
     now = Date.now(),
   } = options || {};
   assertQuotaIds({ db, scope, subject, periodKey, limit });
-  if (!Number.isInteger(amount) || amount < 1) throw new Error("amount must be a positive integer");
+  if (!Number.isSafeInteger(amount) || amount < 1) throw new Error("amount must be a positive integer");
+  if (!Number.isFinite(now)) throw new Error("now must be finite");
 
   const inserted = await db.run(
     `INSERT INTO gb_usage_quotas (scope, subject, period_key, used, limit_value, updated_at)
-     VALUES (:scope, :subject, :period_key, :amount, :limit, :now)
+     SELECT :scope, :subject, :period_key, :amount, :limit, :now
+     WHERE :amount <= :limit
      ON CONFLICT(scope, subject, period_key) DO UPDATE SET
        used = gb_usage_quotas.used + excluded.used,
        limit_value = excluded.limit_value,
        updated_at = excluded.updated_at
-     WHERE gb_usage_quotas.used + excluded.used <= excluded.limit_value
+     WHERE gb_usage_quotas.used <= excluded.limit_value - excluded.used
      RETURNING used, limit_value`,
     {
       ":scope": scope,
@@ -119,5 +121,5 @@ function assertQuotaIds(input) {
   if (typeof periodKey !== "string" || !periodKey || periodKey.length > 64) {
     throw new Error("invalid periodKey");
   }
-  if (!Number.isInteger(limit) || limit < 1) throw new Error("limit must be a positive integer");
+  if (!Number.isSafeInteger(limit) || limit < 1) throw new Error("limit must be a positive integer");
 }

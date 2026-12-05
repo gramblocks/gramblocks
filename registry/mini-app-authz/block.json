@@ -3,7 +3,7 @@
   "name": "Mini App user authorization",
   "description": "Fail-closed helpers that authorize endpoint work from ctx.initData.user and enforce user-owned resource access.",
   "category": "mini-app",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "dependencies": [],
   "integration": [
     "Copy tgcloud/lib/gramblocks/mini-app-authz.js into the project.",

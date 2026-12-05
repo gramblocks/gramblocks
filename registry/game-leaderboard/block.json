@@ -3,7 +3,7 @@
   "name": "Game Leaderboard",
   "description": "Game leaderboard with explicit server-authoritative score ingestion, idempotent events, and read-only Mini App queries.",
   "category": "community",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "dependencies": [],
   "integration": [
     "Re-export gbLeaderboardEvents and gbLeaderboardEntries from tgcloud/lib/gramblocks/game-leaderboard.schema.js in tgcloud/schema.js and run npx tgcloud migrate.",

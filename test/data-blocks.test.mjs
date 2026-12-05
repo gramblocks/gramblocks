@@ -140,6 +140,16 @@ describe("schema fragments", () => {
 });
 
 describe("persistent-rate-limit", () => {
+  it("does not consume a newer window's allowance for stale events", async () => {
+    const options = { db, key: "ordered", limit: 3, windowMs: 1000 };
+    await takeRateLimitToken({ ...options, now: 1150 });
+    const stale = await takeRateLimitToken({ ...options, now: 900 });
+    assert.equal(stale.allowed, false);
+    assert.equal(stale.count, 1);
+    await takeRateLimitToken({ ...options, now: 1100 });
+    assert.equal((await getRateLimitState(options)).updated_at, 1150);
+  });
+
   it("allows up to limit then denies within the window", async () => {
     const now = 1_700_000_000_000;
     const key = "cmd:user:1";
@@ -185,6 +195,16 @@ describe("persistent-rate-limit", () => {
 });
 
 describe("idempotency-lease", () => {
+  it("rejects expired owners even before reclaim and admits one fresh worker", async () => {
+    const options = { db, scope: "test", key: "expiring", leaseMs: 10 };
+    await beginIdempotencyLease({ ...options, owner: "first", now: 20 });
+    assert.deepEqual(await commitIdempotencyLease({ ...options, owner: "first", now: 30 }),
+      { outcome: "rejected", reason: "lease_expired" });
+    const results = await Promise.all(["second", "third"].map((owner) =>
+      beginIdempotencyLease({ ...options, owner, now: 30 })));
+    assert.equal(results.filter(({ outcome }) => outcome === "acquired").length, 1);
+  });
+
   it("returns committed receipt on duplicate begin after commit", async () => {
     const begin = await beginIdempotencyLease({
       db,
@@ -305,6 +325,14 @@ describe("optimistic-session", () => {
 });
 
 describe("usage-quota", () => {
+  it("does not create a row when a first request exceeds the period limit", async () => {
+    const options = { db, scope: "ai", subject: "user:1", periodKey: "lifetime", limit: 5 };
+    const denied = await consumeUsageQuota({ ...options, amount: 100 });
+    assert.deepEqual(denied, { allowed: false, used: 0, limit: 5, remaining: 5 });
+    assert.equal(await getUsageQuota(options), null);
+    assert.equal((await consumeUsageQuota({ ...options, amount: 5 })).allowed, true);
+  });
+
   it("enforces aggregate capacity distinct from rate windows", async () => {
     const periodKey = utcDayKey(1_700_000_000_000);
     const first = await consumeUsageQuota({
@@ -373,6 +401,15 @@ describe("usage-quota", () => {
 });
 
 describe("outbox-lease", () => {
+  it("hands distinct due rows to concurrent claimers without starving the queue", async () => {
+    const jobs = await Promise.all(Array.from({ length: 5 }, () =>
+      enqueueOutbox({ db, topic: "batch", payload: {}, now: 0 })));
+    await enqueueOutbox({ db, topic: "other", payload: {}, now: 0 });
+    const claims = await Promise.all(Array.from({ length: 6 }, (_, i) =>
+      claimOutbox({ db, topic: "batch", owner: `batch-${i}`, leaseMs: 50, now: 1 })));
+    assert.deepEqual(claims.filter(Boolean).map(({ id }) => id).sort(), jobs.map(({ id }) => id).sort());
+  });
+
   it("claims with fencing and rejects stale complete after reclaim", async () => {
     const job = await enqueueOutbox({
       db,

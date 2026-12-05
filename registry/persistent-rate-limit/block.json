@@ -3,7 +3,7 @@
   "name": "Persistent rate limit",
   "description": "Fixed-window SQLite rate limiter that atomically grants or denies tokens across serverless invocations.",
   "category": "operations",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "dependencies": [],
   "integration": [
     "Copy tgcloud/lib/gramblocks/persistent-rate-limit.js and persistent-rate-limit-schema.js into the project.",

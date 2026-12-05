@@ -3,12 +3,12 @@
   "name": "Poll vote tracker",
   "description": "Track native non-anonymous Telegram poll_answer and poll updates with idempotent last-vote state, user/voter_chat support, and stale-update rejection.",
   "category": "community",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "dependencies": [],
   "integration": [
     "Copy tgcloud/lib/gramblocks/poll-vote-tracker.js and poll-vote-tracker-schema.js; re-export gbPolls and gbPollVotes from tgcloud/schema.js and migrate.",
     "After sending a non-anonymous poll: const sent = await api.sendPoll({ chat_id: chatId, question, options, is_anonymous: false }); await registerPollFromMessage({ db, message: sent });",
-    "In handlers/update.js (outside callback_query): await handlePollUpdate({ db, update }); — processes update.poll_answer (including option_ids: [] retractions and voter_chat) and update.poll (close/counts) while ignoring stale update_id values.",
+    "In tgcloud/handlers/poll_answer.js and tgcloud/handlers/poll.js, use export default async function (payload, ctx) { await handlePollUpdate({ db, update: ctx.update }); }. Telegram dispatches each update type to its own handler. The full update supplies update_id for stale-event checks.",
     "Read consistent tallies via const tally = await getPollTally({ db, pollId })."
   ],
   "sources": [

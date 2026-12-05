@@ -3,13 +3,13 @@
   "name": "Idempotency lease",
   "description": "Scoped idempotency receipts with leases; begin reserves work and only commit publishes a durable result.",
   "category": "operations",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "dependencies": [],
   "integration": [
     "Copy tgcloud/lib/gramblocks/idempotency-lease.js and idempotency-lease-schema.js; re-export gbIdempotency from tgcloud/schema.js and migrate.",
-    "In a payment or mutation handler: const lease = await beginIdempotencyLease({ db, scope: 'successful_payment', key: payment.telegram_payment_charge_id, owner: String(ctx.requestId || update.update_id), leaseMs: 30_000 });",
-    "If lease.outcome === 'committed', return lease.result and skip side effects. If 'in_flight', acknowledge without duplicating work. If 'acquired', perform side effects then await commitIdempotencyLease({ db, scope, key, owner, result }).",
-    "Treat begin as reservation only — never mark business success before commitIdempotencyLease."
+    "Generate a fresh owner per invocation, for example const { owner } = await db.get('SELECT lower(hex(randomblob(16))) AS owner'); use a stable business event ID as the key. Then call beginIdempotencyLease({ db, scope, key, owner, leaseMs: 30_000 }).",
+    "If committed, return the stored receipt. If in_flight, defer. If acquired, run an independently idempotent mutation and commit the receipt within the lease interval. Check the commit outcome before acknowledging success.",
+    "An expired lease can be acquired by another worker. The lease does not atomically cover external side effects. Use a provider's idempotency key or explicit reconciliation for an unknown external outcome."
   ],
   "sources": [
     "https://core.telegram.org/bots/api#successfulpayment",

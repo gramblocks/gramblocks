@@ -9,8 +9,10 @@
  * @typedef {object} BoundInputRules
  * @property {string[]} [allowKeys] When set, reject any other own enumerable key
  * @property {number} [maxKeys=32]
+ * @property {number} [maxValues=256] Total values across the input, including containers
  * @property {number} [maxDepth=3]
  * @property {number} [maxStringLength=1024]
+ * @property {number} [maxKeyLength=128]
  * @property {number} [maxArrayLength=32]
  * @property {boolean} [allowArrays=false]
  */
@@ -27,9 +29,13 @@
  * @param {number} depth
  * @param {BoundInputRules} rules
  * @param {string} path
+ * @param {{ remaining: number }} budget
  * @returns {BoundInputFailure | null}
  */
-function validateValue(value, depth, rules, path) {
+function validateValue(value, depth, rules, path, budget) {
+  if (budget.remaining-- <= 0) {
+    return { ok: false, code: "INPUT_TOO_LARGE", message: "input exceeds maxValues" };
+  }
   if (depth > (rules.maxDepth ?? 3)) {
     return {
       ok: false,
@@ -76,7 +82,7 @@ function validateValue(value, depth, rules, path) {
       };
     }
     for (let i = 0; i < value.length; i++) {
-      const nested = validateValue(value[i], depth + 1, rules, `${path}[${i}]`);
+      const nested = validateValue(value[i], depth + 1, rules, `${path}[${i}]`, budget);
       if (nested) return nested;
     }
     return null;
@@ -99,24 +105,21 @@ function validateValue(value, depth, rules, path) {
         message: `too many keys at ${path || "root"}`,
       };
     }
-    if (rules.allowKeys && depth === 0) {
-      const allow = new Set(rules.allowKeys);
-      for (const key of keys) {
-        if (!allow.has(key)) {
-          return {
-            ok: false,
-            code: "UNEXPECTED_KEY",
-            message: `unexpected key "${key}"`,
-          };
-        }
-      }
-    }
+    const allowed = depth === 0 ? rules.allowKeys : undefined;
     for (const key of keys) {
+      if (key.length > (rules.maxKeyLength ?? 128)
+          || key === "__proto__" || key === "constructor" || key === "prototype") {
+        return { ok: false, code: "BAD_KEY", message: "input contains an unsupported key" };
+      }
+      if (allowed && !allowed.includes(key)) {
+        return { ok: false, code: "UNEXPECTED_KEY", message: `unexpected key "${key}"` };
+      }
       const nested = validateValue(
         /** @type {Record<string, unknown>} */ (value)[key],
         depth + 1,
         rules,
         path ? `${path}.${key}` : key,
+        budget,
       );
       if (nested) return nested;
     }
@@ -148,7 +151,7 @@ export function boundInput(input, rules = {}) {
       message: "input must be a plain object",
     };
   }
-  const failure = validateValue(input, 0, rules, "");
+  const failure = validateValue(input, 0, rules, "", { remaining: rules.maxValues ?? 256 });
   if (failure) return failure;
   return { ok: true, value: /** @type {Record<string, unknown>} */ (input) };
 }

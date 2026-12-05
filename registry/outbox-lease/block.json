@@ -3,7 +3,7 @@
   "name": "Outbox lease",
   "description": "Durable outbox with lease fencing for at-least-once Bot API side effects without assuming a scheduler.",
   "category": "operations",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "dependencies": [],
   "integration": [
     "Copy tgcloud/lib/gramblocks/outbox-lease.js and outbox-lease-schema.js; re-export gbOutbox from tgcloud/schema.js and migrate.",

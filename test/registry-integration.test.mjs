@@ -52,6 +52,35 @@ test('registry is reproducible and installs beside existing project files', asyn
   assert.ok(status.result.blocks.every((block) => block.status === 'ok'))
 })
 
+test('browser modules compose without backend imports or Node globals', async () => {
+  const context = createContext({ TextEncoder, TextDecoder, URL, URLSearchParams }, {
+    name: 'Mini App source modules', codeGeneration: { strings: false, wasm: false },
+  })
+  const modules = new Map()
+  const allowed = new Map()
+  for (const block of blocks.values()) {
+    const dependencies = resolveBlocks(blocks, [block.id]).flatMap((item) => item.files.map((file) => file.path))
+    for (const file of block.files) {
+      if (!file.path.startsWith('gramblocks-web/')) continue
+      modules.set(file.path, new SourceTextModule(file.content, { context, identifier: file.path }))
+      allowed.set(file.path, new Set(dependencies))
+    }
+  }
+  assert.ok(modules.size > 0)
+  const entry = new SourceTextModule(
+    [...modules.keys()].map((path) => `import ${JSON.stringify(path)}`).join('\n'),
+    { context, identifier: 'browser-entry' },
+  )
+  await entry.link((specifier, importer) => {
+    if (importer === entry) return modules.get(specifier)
+    assert.match(specifier, /^\.{1,2}\/.*\.js$/)
+    const path = posix.normalize(posix.join(posix.dirname(importer.identifier), specifier))
+    assert.ok(modules.has(path) && allowed.get(importer.identifier).has(path), `Undeclared browser import ${path}`)
+    return modules.get(path)
+  })
+  await entry.evaluate({ timeout: 2_000 })
+})
+
 test('deployed modules load together with the Telegram import boundary and no Node globals', async () => {
   const files = new Map()
   const allowedImports = new Map()

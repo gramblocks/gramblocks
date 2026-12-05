@@ -22,7 +22,7 @@
  * @returns {id is number}
  */
 export function isTelegramUserId(id) {
-  return typeof id === "number" && Number.isInteger(id) && id > 0;
+  return Number.isSafeInteger(id) && id > 0;
 }
 
 /**
@@ -88,8 +88,6 @@ export function assertResourceOwner(options) {
   if (actorId !== ownerId) {
     throw new EndpointError(message || "Not the resource owner", {
       code: "FORBIDDEN_OWNER",
-      actorId,
-      ownerId,
     });
   }
 }
@@ -111,8 +109,6 @@ export function resolveActorId(ctx, claimedUserId, EndpointError) {
   ) {
     throw new EndpointError("Client userId does not match initData.user", {
       code: "USER_MISMATCH",
-      claimedUserId,
-      actorId: user.id,
     });
   }
   return user.id;

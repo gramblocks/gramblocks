@@ -38,9 +38,11 @@ export function themeCssVar(key) {
  * @param {{ setProperty: (name: string, value: string) => void }} style
  */
 function applyInset(inset, prefix, style) {
+  if (!inset) return;
   for (const side of ["top", "bottom", "left", "right"]) {
-    const px = inset && typeof inset[side] === "number" ? inset[side] : 0;
-    style.setProperty(`${prefix}-${side}`, `${px}px`);
+    if (Number.isFinite(inset[side]) && inset[side] >= 0) {
+      style.setProperty(`${prefix}-${side}`, `${inset[side]}px`);
+    }
   }
 }
 
@@ -57,6 +59,8 @@ export function applyThemeViewport(webApp, style) {
     const value = theme[key];
     if (typeof value === "string" && value.length > 0) {
       style.setProperty(themeCssVar(key), value);
+    } else {
+      style.removeProperty?.(themeCssVar(key));
     }
   }
 
@@ -80,12 +84,10 @@ export function applyThemeViewport(webApp, style) {
     style.setProperty("--tg-viewport-stable-height", `${viewportStableHeight}px`);
   }
 
-  applyInset(webApp?.safeAreaInset, "--tg-safe-area-inset", style);
-  applyInset(
-    webApp?.contentSafeAreaInset,
-    "--tg-content-safe-area-inset",
-    style,
-  );
+  if (webApp?.isVersionAtLeast?.("8.0") !== false) {
+    applyInset(webApp?.safeAreaInset, "--tg-safe-area-inset", style);
+    applyInset(webApp?.contentSafeAreaInset, "--tg-content-safe-area-inset", style);
+  }
 
   return { colorScheme, viewportHeight, viewportStableHeight };
 }
@@ -127,17 +129,9 @@ export function bindThemeViewport(webApp, options = {}) {
     return snapshot;
   };
 
-  const onTheme = () => refresh();
-  const onViewport = () => refresh();
-  const onSafeArea = () => refresh();
-  const onContentSafeArea = () => refresh();
-
-  webApp.onEvent("themeChanged", onTheme);
-  webApp.onEvent("viewportChanged", onViewport);
-  webApp.onEvent("safeAreaChanged", onSafeArea);
-  webApp.onEvent("contentSafeAreaChanged", onContentSafeArea);
-
   refresh();
+  const events = ["themeChanged", "viewportChanged", "safeAreaChanged", "contentSafeAreaChanged"];
+  for (const event of events) webApp.onEvent(event, refresh);
 
   return {
     get disposed() {
@@ -147,10 +141,7 @@ export function bindThemeViewport(webApp, options = {}) {
     dispose() {
       if (disposed) return;
       disposed = true;
-      webApp.offEvent("themeChanged", onTheme);
-      webApp.offEvent("viewportChanged", onViewport);
-      webApp.offEvent("safeAreaChanged", onSafeArea);
-      webApp.offEvent("contentSafeAreaChanged", onContentSafeArea);
+      for (const event of events) webApp.offEvent(event, refresh);
     },
   };
 }

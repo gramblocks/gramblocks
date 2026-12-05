@@ -8,11 +8,11 @@ import { LeaderboardError, getLeaderboard } from '../lib/gramblocks/game-leaderb
  * @param {string} [input.action='standings']
  * @param {string} input.boardKey
  * @param {number} [input.limit]
- * @param {{ initData?: { user?: { id?: number|string } } }} ctx
+ * @param {{ initData?: { user?: { id?: number } } }} ctx
  */
 export default async function (input, ctx) {
   const userId = ctx?.initData?.user?.id;
-  if (userId === undefined || userId === null) {
+  if (!Number.isSafeInteger(userId) || userId <= 0) {
     throw new EndpointError('Authenticated Telegram user is required', { code: 'UNAUTHORIZED' });
   }
 

@@ -3,7 +3,7 @@
   "name": "Mini App serverless RPC",
   "description": "Bounded-input Serverless.call client and endpoint wrapper that maps EndpointError into structured client errors.",
   "category": "mini-app",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "dependencies": [],
   "integration": [
     "Copy gramblocks-web/mini-app-rpc.js into the Mini App source tree and import { callEndpoint } from it.",

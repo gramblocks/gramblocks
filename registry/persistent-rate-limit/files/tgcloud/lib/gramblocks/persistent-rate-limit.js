@@ -26,7 +26,7 @@
  */
 export async function takeRateLimitToken(options) {
   const { db, key, limit, windowMs, now = Date.now() } = options || {};
-  if (!db || typeof db.run !== "function") throw new Error("db is required");
+  if (!db || typeof db.run !== "function" || typeof db.get !== "function") throw new Error("db with run/get is required");
   if (typeof key !== "string" || key.length === 0 || key.length > 256) {
     throw new Error("key must be a non-empty string ≤ 256 chars");
   }
@@ -48,9 +48,9 @@ export async function takeRateLimitToken(options) {
          WHEN excluded.window_start > gb_rate_limits.window_start THEN excluded.window_start
          ELSE gb_rate_limits.window_start
        END,
-       updated_at = excluded.updated_at
-     WHERE gb_rate_limits.count < :limit
-        OR excluded.window_start > gb_rate_limits.window_start
+       updated_at = max(gb_rate_limits.updated_at, excluded.updated_at)
+     WHERE excluded.window_start > gb_rate_limits.window_start
+        OR (excluded.window_start = gb_rate_limits.window_start AND gb_rate_limits.count < :limit)
      RETURNING count, window_start`,
     {
       ":key": key,

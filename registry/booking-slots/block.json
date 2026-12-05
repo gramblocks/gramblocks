@@ -3,7 +3,7 @@
   "name": "Booking Slots",
   "description": "Atomic UTC booking slot reservation and owner-scoped release for Telegram bots and Mini Apps.",
   "category": "operations",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "dependencies": [],
   "integration": [
     "Re-export gbBookingSlots and gbBookingReservations from tgcloud/lib/gramblocks/booking-slots.schema.js in tgcloud/schema.js and run npx tgcloud migrate.",
