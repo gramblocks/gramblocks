@@ -1,5 +1,5 @@
 import { api as sdkApi, db as sdkDb } from 'sdk';
-import { and, desc, eq } from 'sdk/db';
+import { and, desc, eq, isNull } from 'sdk/db';
 import { gbStarsOrders } from './stars_orders_schema.js';
 
 export { gbStarsOrders };
@@ -7,6 +7,9 @@ export { gbStarsOrders };
 export const STARS_CURRENCY = 'XTR';
 export const STARS_PROVIDER_TOKEN = '';
 export const STARS_SUBSCRIPTION_PERIOD_SECONDS = 2592000;
+/** Telegram Bot API subscription price bounds, in Stars. */
+export const SUBSCRIPTION_STARS_MIN = 1;
+export const SUBSCRIPTION_STARS_MAX = 10000;
 export const MAX_INVOICE_PAYLOAD_BYTES = 128;
 export const INVOICE_PAYLOAD_PREFIX = 'gb1:';
 
@@ -65,13 +68,50 @@ export function defaultNowSeconds(nowMs = Date.now()) {
  * @returns {string}
  */
 export function generateOrderId(nowMs = Date.now()) {
+  return generateToken('ord', nowMs);
+}
+
+/**
+ * Generate a compare-and-swap claim token (no `crypto` module required).
+ * @param {number} [nowMs]
+ * @returns {string}
+ */
+export function generateClaimToken(nowMs = Date.now()) {
+  return generateToken('clm', nowMs);
+}
+
+/**
+ * @param {string} prefix
+ * @param {number} nowMs
+ * @returns {string}
+ */
+function generateToken(prefix, nowMs) {
   orderSeq = (orderSeq + 1) % 1679616;
   const ts = Math.max(0, Math.floor(nowMs)).toString(36);
   const seq = orderSeq.toString(36).padStart(4, '0');
   const rnd = Math.floor(Math.random() * 1679616)
     .toString(36)
     .padStart(4, '0');
-  return `ord_${ts}_${seq}_${rnd}`;
+  return `${prefix}_${ts}_${seq}_${rnd}`;
+}
+
+/**
+ * Telegram subscription invoices accept 1..10000 Stars.
+ * @param {string} sku
+ * @param {number} amountStars
+ * @returns {void}
+ */
+export function assertSubscriptionStars(sku, amountStars) {
+  if (
+    !Number.isSafeInteger(amountStars) ||
+    amountStars < SUBSCRIPTION_STARS_MIN ||
+    amountStars > SUBSCRIPTION_STARS_MAX
+  ) {
+    throw new StarsOrderError(
+      'INVALID_AMOUNT',
+      `SKU ${sku}: Telegram subscription prices must be an integer from 1 to 10000 Stars`,
+    );
+  }
 }
 
 /**
@@ -192,6 +232,7 @@ export function defineStarsCatalog(items) {
 
     let subscriptionPeriod = null;
     if (kind === 'subscription') {
+      assertSubscriptionStars(sku, raw.amountStars);
       subscriptionPeriod = raw.subscriptionPeriod ?? STARS_SUBSCRIPTION_PERIOD_SECONDS;
       if (subscriptionPeriod !== STARS_SUBSCRIPTION_PERIOD_SECONDS) {
         throw new StarsOrderError(
@@ -270,9 +311,412 @@ export function assertTelegramUserId(telegramUserId) {
   return telegramUserId;
 }
 
+const TERMINAL_ORDER_STATUSES = new Set(['settled', 'refunded']);
+const MAX_INSERT_ATTEMPTS = 5;
+
+/**
+ * @param {Record<string, unknown>} order
+ * @returns {Record<string, unknown>}
+ */
+function withoutPayableLink(order) {
+  if (!order || order.invoiceUrl == null) return order;
+  return { ...order, invoiceUrl: null };
+}
+
+/**
+ * @param {Record<string, unknown>} existing
+ * @param {number} userId
+ * @param {StarsCatalogItem} item
+ * @returns {void}
+ */
+function assertIdempotentIdentity(existing, userId, item) {
+  if (existing.telegramUserId !== userId || existing.sku !== item.sku) {
+    throw new StarsOrderError('IDEMPOTENCY_CONFLICT', 'Idempotency key belongs to another user or SKU');
+  }
+}
+
+/**
+ * Stored pricing is immutable. Catalog title and description may be used for a
+ * not-yet-issued legacy row, but amount, currency, kind, and period come from the row.
+ * @param {Record<string, unknown>} order
+ * @param {StarsCatalogItem} item
+ * @returns {void}
+ */
+function assertCanIssueStoredOrder(order, item) {
+  if (order.kind !== item.kind) {
+    throw new StarsOrderError(
+      'CATALOG_IDENTITY_MISMATCH',
+      'Stored order kind does not match the current catalog SKU; refusing to issue a new invoice',
+    );
+  }
+  if (order.currency !== STARS_CURRENCY) {
+    throw new StarsOrderError(
+      'UNSUPPORTED_CURRENCY',
+      `Stored order currency must be "${STARS_CURRENCY}"`,
+    );
+  }
+  if (!Number.isSafeInteger(order.expectedAmountStars) || order.expectedAmountStars < 1) {
+    throw new StarsOrderError('INVALID_AMOUNT', `SKU ${order.sku}: stored amountStars must be a positive integer`);
+  }
+  if (order.kind === 'subscription') {
+    assertSubscriptionStars(String(order.sku), order.expectedAmountStars);
+    if (order.subscriptionPeriod !== STARS_SUBSCRIPTION_PERIOD_SECONDS) {
+      throw new StarsOrderError(
+        'INVALID_SUBSCRIPTION_PERIOD',
+        `SKU ${order.sku}: Telegram Bot API requires subscriptionPeriod === ${STARS_SUBSCRIPTION_PERIOD_SECONDS} (30 days)`,
+      );
+    }
+  }
+}
+
+/**
+ * @param {Record<string, unknown>} order
+ * @param {StarsCatalogItem} item
+ * @returns {Record<string, unknown>}
+ */
+function invoiceParamsFromStoredOrder(order, item) {
+  return {
+    title: item.title,
+    description: item.description,
+    payload: order.payload,
+    provider_token: STARS_PROVIDER_TOKEN,
+    currency: order.currency,
+    prices: [{ label: item.label, amount: order.expectedAmountStars }],
+    ...(order.kind === 'subscription' ? { subscription_period: order.subscriptionPeriod } : {}),
+  };
+}
+
+/**
+ * @param {string | null | undefined} invoiceUrl
+ * @returns {boolean}
+ */
+function hasInvoiceLink(invoiceUrl) {
+  return typeof invoiceUrl === 'string' && invoiceUrl.length > 0;
+}
+
+/**
+ * Classify a stored row without calling Telegram.
+ * `null` means the row is an unclaimed `created` order and the caller may CAS-claim issuance.
+ * A held `issuanceClaim` is fail-closed `in_progress` (peer in flight, or a crashed issuer).
+ *
+ * @param {Record<string, unknown>} existing
+ * @param {'link' | 'chat'} mode
+ * @returns {{ order: Record<string, unknown>, invoiceUrl: string | null, reused: boolean, issuance: string, payable: boolean } | null}
+ */
+function classifyStoredOrder(existing, mode) {
+  if (existing.status === 'cancelled') {
+    throw new StarsOrderError('ORDER_CANCELLED', 'Order for this idempotencyKey was cancelled; use a new key');
+  }
+  if (TERMINAL_ORDER_STATUSES.has(existing.status)) {
+    return {
+      order: withoutPayableLink(existing),
+      invoiceUrl: null,
+      reused: true,
+      issuance: 'terminal',
+      payable: false,
+    };
+  }
+  if (existing.status === 'invoice_issued' || existing.status === 'pre_checked') {
+    const link = hasInvoiceLink(existing.invoiceUrl) ? existing.invoiceUrl : null;
+    if (mode === 'link' && !link) {
+      return {
+        order: existing,
+        invoiceUrl: null,
+        reused: true,
+        issuance: 'unknown',
+        payable: false,
+      };
+    }
+    return {
+      order: existing,
+      invoiceUrl: link,
+      reused: true,
+      issuance: 'issued',
+      payable: mode === 'chat' ? true : Boolean(link),
+    };
+  }
+  if (existing.status === 'created' && hasInvoiceLink(existing.invoiceUrl)) {
+    return {
+      order: existing,
+      invoiceUrl: existing.invoiceUrl,
+      reused: true,
+      issuance: 'issued',
+      payable: true,
+    };
+  }
+  if (existing.status === 'created' && existing.issuanceClaim) {
+    return {
+      order: existing,
+      invoiceUrl: null,
+      reused: false,
+      issuance: 'in_progress',
+      payable: false,
+    };
+  }
+  if (existing.status === 'created') return null;
+  return {
+    order: withoutPayableLink(existing),
+    invoiceUrl: null,
+    reused: true,
+    issuance: 'unknown',
+    payable: false,
+  };
+}
+
+/**
+ * @param {typeof sdkDb} db
+ * @param {string} idempotencyKey
+ * @returns {Promise<Record<string, unknown> | null>}
+ */
+async function selectByIdempotency(db, idempotencyKey) {
+  const row = await db
+    .select()
+    .from(gbStarsOrders)
+    .where(eq(gbStarsOrders.idempotencyKey, idempotencyKey))
+    .get();
+  return row ?? null;
+}
+
+/**
+ * @param {typeof sdkDb} db
+ * @param {string} orderId
+ * @returns {Promise<Record<string, unknown> | null>}
+ */
+async function selectByOrderId(db, orderId) {
+  const row = await db.select().from(gbStarsOrders).where(eq(gbStarsOrders.orderId, orderId)).get();
+  return row ?? null;
+}
+
+/**
+ * @param {typeof sdkDb} db
+ * @param {string} orderId
+ * @param {string} token
+ * @param {number} nowSec
+ * @returns {Promise<Record<string, unknown> | null>}
+ */
+async function takeIssuanceClaim(db, orderId, token, nowSec) {
+  const updated = await db
+    .update(gbStarsOrders)
+    .set({ issuanceClaim: token, updatedAt: nowSec })
+    .where(
+      and(eq(gbStarsOrders.orderId, orderId), eq(gbStarsOrders.status, 'created'), isNull(gbStarsOrders.issuanceClaim)),
+    )
+    .returning()
+    .run();
+  return updated?.[0] ?? null;
+}
+
+/**
+ * @param {typeof sdkDb} db
+ * @param {string} orderId
+ * @param {string} token
+ * @param {number} nowSec
+ * @returns {Promise<void>}
+ */
+async function cancelClaimedIssue(db, orderId, token, nowSec) {
+  await db
+    .update(gbStarsOrders)
+    .set({ status: 'cancelled', updatedAt: nowSec })
+    .where(
+      and(
+        eq(gbStarsOrders.orderId, orderId),
+        eq(gbStarsOrders.status, 'created'),
+        eq(gbStarsOrders.issuanceClaim, token),
+      ),
+    )
+    .run();
+}
+
+/**
+ * @param {Object} args
+ * @param {typeof sdkDb} args.db
+ * @param {number} args.userId
+ * @param {StarsCatalogItem} args.item
+ * @param {string | null} args.normalizedIdempotencyKey
+ * @param {number} args.nowSec
+ * @param {Record<string, unknown> | undefined} args.metadata
+ * @returns {Promise<{ inserted?: Record<string, unknown>, existing?: Record<string, unknown> }>}
+ */
+async function insertNewOrder({ db, userId, item, normalizedIdempotencyKey, nowSec, metadata }) {
+  const metadataJson = metadata ? JSON.stringify(metadata) : null;
+  for (let attempt = 0; attempt < MAX_INSERT_ATTEMPTS; attempt += 1) {
+    const orderId = generateOrderId(nowSec * 1000 + attempt);
+    const payload = encodeInvoicePayload(orderId);
+    try {
+      const inserted = await db
+        .insert(gbStarsOrders)
+        .values({
+          orderId,
+          telegramUserId: userId,
+          sku: item.sku,
+          kind: item.kind,
+          currency: STARS_CURRENCY,
+          expectedAmountStars: item.amountStars,
+          subscriptionPeriod: item.subscriptionPeriod,
+          status: 'created',
+          idempotencyKey: normalizedIdempotencyKey,
+          payload,
+          invoiceUrl: null,
+          issuanceClaim: null,
+          preCheckoutQueryId: null,
+          preCheckoutClaimToken: null,
+          preCheckoutAnswerIntent: null,
+          telegramPaymentChargeId: null,
+          providerPaymentChargeId: null,
+          metadataJson,
+          createdAt: nowSec,
+          updatedAt: nowSec,
+          settledAt: null,
+          refundedAt: null,
+        })
+        .onConflictDoNothing()
+        .returning()
+        .run();
+      if (inserted?.length) return { inserted: inserted[0] };
+    } catch (err) {
+      if (err instanceof StarsOrderError) throw err;
+      if (normalizedIdempotencyKey) {
+        const winner = await selectByIdempotency(db, normalizedIdempotencyKey);
+        if (winner) return { existing: winner };
+      }
+      const message = String(err?.message || err);
+      if (!/constraint|UNIQUE/i.test(message)) throw err;
+    }
+    if (normalizedIdempotencyKey) {
+      const winner = await selectByIdempotency(db, normalizedIdempotencyKey);
+      if (winner) return { existing: winner };
+    }
+  }
+  throw new StarsOrderError('ORDER_INSERT_CONFLICT', 'Failed to allocate unique order');
+}
+
+/**
+ * @param {Record<string, unknown>} orderRow
+ * @param {StarsCatalogItem} item
+ * @param {string} token
+ * @param {{ mode: 'link' | 'chat', chatId: number | string | undefined, now: () => number, db: typeof sdkDb, api: typeof sdkApi }} ctx
+ * @returns {Promise<{ order: Record<string, unknown>, invoiceUrl: string | null, reused: boolean, issuance: string, payable: boolean }>}
+ */
+async function performExternalIssue(orderRow, item, token, { mode, chatId, now, db, api }) {
+  const params = invoiceParamsFromStoredOrder(orderRow, item);
+  let invoiceUrl = null;
+  try {
+    if (mode === 'link') {
+      invoiceUrl = await api.createInvoiceLink(params);
+      if (typeof invoiceUrl !== 'string' || invoiceUrl.length === 0) {
+        throw new StarsOrderError('INVALID_INVOICE_URL', 'Bot API createInvoiceLink returned empty URL');
+      }
+    } else {
+      await api.sendInvoice({
+        chat_id: chatId ?? orderRow.telegramUserId,
+        ...params,
+      });
+    }
+  } catch (err) {
+    try {
+      await cancelClaimedIssue(db, orderRow.orderId, token, now());
+    } catch {
+      // Leave issuanceClaim held so a retry cannot start a second Bot API call.
+    }
+    if (err instanceof StarsOrderError) throw err;
+    throw new StarsOrderError('INVOICE_ISSUANCE_FAILED', `Bot API invoice call failed: ${err?.message || err}`);
+  }
+
+  const updateSec = now();
+  try {
+    const updated = await db
+      .update(gbStarsOrders)
+      .set({
+        status: 'invoice_issued',
+        invoiceUrl,
+        updatedAt: updateSec,
+      })
+      .where(
+        and(
+          eq(gbStarsOrders.orderId, orderRow.orderId),
+          eq(gbStarsOrders.status, 'created'),
+          eq(gbStarsOrders.issuanceClaim, token),
+        ),
+      )
+      .returning()
+      .run();
+    if (updated?.length) {
+      return {
+        order: updated[0],
+        invoiceUrl,
+        reused: false,
+        issuance: 'issued',
+        payable: mode === 'chat' || hasInvoiceLink(invoiceUrl),
+      };
+    }
+    const refreshed = await selectByOrderId(db, orderRow.orderId);
+    if (
+      refreshed &&
+      (refreshed.status === 'invoice_issued' || refreshed.status === 'pre_checked') &&
+      (mode === 'chat' || hasInvoiceLink(refreshed.invoiceUrl))
+    ) {
+      const link = hasInvoiceLink(refreshed.invoiceUrl) ? refreshed.invoiceUrl : null;
+      return {
+        order: refreshed,
+        invoiceUrl: link,
+        reused: true,
+        issuance: 'issued',
+        payable: mode === 'chat' ? true : Boolean(link),
+      };
+    }
+    return {
+      order: refreshed ?? { ...orderRow, invoiceUrl },
+      invoiceUrl,
+      reused: false,
+      issuance: 'unknown',
+      payable: false,
+    };
+  } catch {
+    // The Bot API call already happened. Do not replay it. The claim stays held.
+    return {
+      order: { ...orderRow, invoiceUrl, status: 'created' },
+      invoiceUrl,
+      reused: false,
+      issuance: 'unknown',
+      payable: false,
+    };
+  }
+}
+
+/**
+ * @param {Record<string, unknown>} orderRow
+ * @param {StarsCatalogItem} item
+ * @param {{ mode: 'link' | 'chat', chatId: number | string | undefined, now: () => number, db: typeof sdkDb, api: typeof sdkApi, userId: number }} ctx
+ * @returns {Promise<{ order: Record<string, unknown>, invoiceUrl: string | null, reused: boolean, issuance: string, payable: boolean }>}
+ */
+async function claimAndIssue(orderRow, item, ctx) {
+  assertCanIssueStoredOrder(orderRow, item);
+  const token = generateClaimToken(ctx.now() * 1000);
+  const claimed = await takeIssuanceClaim(ctx.db, orderRow.orderId, token, ctx.now());
+  if (!claimed) {
+    const refreshed = await selectByOrderId(ctx.db, orderRow.orderId);
+    if (refreshed) {
+      assertIdempotentIdentity(refreshed, ctx.userId, item);
+      const ready = classifyStoredOrder(refreshed, ctx.mode);
+      if (ready) return ready;
+    }
+    return {
+      order: refreshed ?? orderRow,
+      invoiceUrl: null,
+      reused: false,
+      issuance: 'in_progress',
+      payable: false,
+    };
+  }
+  return performExternalIssue(claimed, item, token, ctx);
+}
+
 /**
  * Create a durable server-priced order and issue a Telegram Stars invoice (`createInvoiceLink` or `sendInvoice`).
- * Price, currency (`XTR`), and `provider_token` (`""`) always originate from the server catalog.
+ * The insert for an idempotency key is winner-only. External issuance runs only after a compare-and-swap
+ * on `issuanceClaim`, and it reuses the row's amount, currency, payload, and subscription period.
+ * Peers receive `issuance: 'in_progress'` or `'unknown'` and must not call the Bot API again.
+ * There is no sleep or poll in this function.
  *
  * @param {Object} params
  * @param {number} params.telegramUserId
@@ -285,7 +729,13 @@ export function assertTelegramUserId(telegramUserId) {
  * @param {() => number} [params.now] - Clock returning Unix seconds.
  * @param {typeof sdkDb} [params.db]
  * @param {typeof sdkApi} [params.api]
- * @returns {Promise<{ order: Record<string, unknown>, invoiceUrl: string | null, reused: boolean }>}
+ * @returns {Promise<{
+ *   order: Record<string, unknown>,
+ *   invoiceUrl: string | null,
+ *   reused: boolean,
+ *   issuance: 'issued' | 'in_progress' | 'unknown' | 'terminal',
+ *   payable: boolean
+ * }>}
  */
 export async function createStarsOrderAndInvoice({
   telegramUserId,
@@ -307,132 +757,38 @@ export async function createStarsOrderAndInvoice({
   const item = resolveCatalogItem(catalog, sku);
   const nowSec = now();
   const normalizedIdempotencyKey =
-    typeof idempotencyKey === 'string' && idempotencyKey.length > 0
-      ? `${userId}:${idempotencyKey}`
-      : null;
-
-  let orderId = generateOrderId(nowSec * 1000);
-  let payload = encodeInvoicePayload(orderId);
-  let existingCreatedOrder = null;
+    typeof idempotencyKey === 'string' && idempotencyKey.length > 0 ? `${userId}:${idempotencyKey}` : null;
+  const issueCtx = { mode, chatId, now, db, api, userId };
 
   if (normalizedIdempotencyKey) {
-    const existing = await db
-      .select()
-      .from(gbStarsOrders)
-      .where(eq(gbStarsOrders.idempotencyKey, normalizedIdempotencyKey))
-      .get();
-
+    const existing = await selectByIdempotency(db, normalizedIdempotencyKey);
     if (existing) {
-      if (existing.telegramUserId !== userId || existing.sku !== item.sku) {
-        throw new StarsOrderError('IDEMPOTENCY_CONFLICT', 'Idempotency key belongs to another user or SKU');
-      }
-      if (existing.status === 'cancelled') {
-        throw new StarsOrderError('ORDER_CANCELLED', 'Order for this idempotencyKey was cancelled; use a new key');
-      }
-      if (mode === 'link' && existing.invoiceUrl) {
-        return { order: existing, invoiceUrl: existing.invoiceUrl, reused: true };
-      }
-      if (mode === 'chat' && existing.status !== 'created') {
-        return { order: existing, invoiceUrl: existing.invoiceUrl ?? null, reused: true };
-      }
-      if (existing.status === 'created') {
-        existingCreatedOrder = existing;
-        orderId = existing.orderId;
-        payload = existing.payload;
-      }
+      assertIdempotentIdentity(existing, userId, item);
+      const ready = classifyStoredOrder(existing, mode);
+      if (ready) return ready;
+      return claimAndIssue(existing, item, issueCtx);
     }
   }
 
-  let initialOrderRow = existingCreatedOrder;
-  if (!initialOrderRow) {
-    const metadataJson = metadata ? JSON.stringify(metadata) : null;
-    const inserted = await db
-      .insert(gbStarsOrders)
-      .values({
-        orderId,
-        telegramUserId: userId,
-        sku: item.sku,
-        kind: item.kind,
-        currency: STARS_CURRENCY,
-        expectedAmountStars: item.amountStars,
-        subscriptionPeriod: item.subscriptionPeriod,
-        status: 'created',
-        idempotencyKey: normalizedIdempotencyKey,
-        payload,
-        invoiceUrl: null,
-        preCheckoutQueryId: null,
-        telegramPaymentChargeId: null,
-        providerPaymentChargeId: null,
-        metadataJson,
-        createdAt: nowSec,
-        updatedAt: nowSec,
-        settledAt: null,
-        refundedAt: null,
-      })
-      .onConflictDoNothing()
-      .returning()
-      .run();
-
-    if (!inserted || inserted.length === 0) {
-      throw new StarsOrderError('ORDER_INSERT_CONFLICT', 'Failed to allocate unique order');
-    }
-    initialOrderRow = inserted[0];
+  if (item.kind === 'subscription') {
+    assertSubscriptionStars(item.sku, item.amountStars);
   }
 
-  const baseInvoiceParams = {
-    title: item.title,
-    description: item.description,
-    payload,
-    provider_token: STARS_PROVIDER_TOKEN,
-    currency: STARS_CURRENCY,
-    prices: [{ label: item.label, amount: item.amountStars }],
-    ...(item.subscriptionPeriod ? { subscription_period: item.subscriptionPeriod } : {}),
-  };
-
-  let invoiceUrl = null;
-  try {
-    if (mode === 'link') {
-      invoiceUrl = await api.createInvoiceLink(baseInvoiceParams);
-      if (typeof invoiceUrl !== 'string' || invoiceUrl.length === 0) {
-        throw new StarsOrderError('INVALID_INVOICE_URL', 'Bot API createInvoiceLink returned empty URL');
-      }
-    } else {
-      await api.sendInvoice({
-        chat_id: chatId ?? userId,
-        ...baseInvoiceParams,
-      });
-    }
-  } catch (err) {
-    const failSec = now();
-    await db
-      .update(gbStarsOrders)
-      .set({ status: 'cancelled', updatedAt: failSec })
-      .where(and(eq(gbStarsOrders.orderId, orderId), eq(gbStarsOrders.status, 'created')))
-      .run();
-    if (err instanceof StarsOrderError) throw err;
-    throw new StarsOrderError('INVOICE_ISSUANCE_FAILED', `Bot API invoice call failed: ${err?.message || err}`);
+  const created = await insertNewOrder({
+    db,
+    userId,
+    item,
+    normalizedIdempotencyKey,
+    nowSec,
+    metadata,
+  });
+  if (created.existing) {
+    assertIdempotentIdentity(created.existing, userId, item);
+    const ready = classifyStoredOrder(created.existing, mode);
+    if (ready) return ready;
+    return claimAndIssue(created.existing, item, issueCtx);
   }
-
-  const updateSec = now();
-  const updated = await db
-    .update(gbStarsOrders)
-    .set({
-      status: 'invoice_issued',
-      invoiceUrl,
-      updatedAt: updateSec,
-    })
-    .where(and(eq(gbStarsOrders.orderId, orderId), eq(gbStarsOrders.status, 'created')))
-    .returning()
-    .run();
-
-  const order = updated[0] ?? {
-    ...initialOrderRow,
-    status: 'invoice_issued',
-    invoiceUrl,
-    updatedAt: updateSec,
-  };
-
-  return { order, invoiceUrl, reused: false };
+  return claimAndIssue(created.inserted, item, issueCtx);
 }
 
 /**

@@ -3,14 +3,15 @@
   "name": "Stars catalog and order issuance",
   "description": "Server-priced Telegram Stars (XTR) catalog, scoped order records, and Bot API invoice issuance.",
   "category": "payments",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "dependencies": [],
   "integration": [
     "Schema wiring: re-export `export { gbStarsOrders } from './lib/gramblocks/stars_orders_schema.js';` in `tgcloud/schema.js` and run `npx tgcloud migrate`.",
     "Define your server catalog once with `import { defineStarsCatalog } from './lib/gramblocks/stars_orders.js'; const catalog = defineStarsCatalog([{ sku: 'pro_month', title: 'Pro Monthly', description: '30 days of Pro access', amountStars: 150, kind: 'subscription', entitlementId: 'pro' }]);` (currency is fixed to `'XTR'` and `provider_token` to `''`; never accept price/currency from clients and never substitute TON for digital goods).",
     "Issue invoices from a bot handler or endpoint via `await createStarsOrderAndInvoice({ telegramUserId, sku, catalog, mode: 'link', idempotencyKey })` (or `mode: 'chat'`).",
-    "Duplicate issuance boundary: pass a caller-scoped `idempotencyKey` to reuse an existing issued invoice for the same `(telegramUserId, sku)`; if Bot API issuance fails, the unissued order is marked `'cancelled'` so a fresh key is safe to retry.",
-    "Support & reconciliation boundary: `createStarsOrderAndInvoice` only creates the order and invoice link; never grant entitlements or credits until `stars-settlement-ledger` processes `successful_payment`."
+    "Duplicate issuance boundary: pass a caller-scoped `idempotencyKey`. The insert winner is the only row; only the worker that wins the `issuance_claim` compare-and-swap may call `createInvoiceLink` or `sendInvoice`, and it reuses the stored amount, currency, payload, and subscription period (catalog title/description only). Peers get `issuance: 'in_progress'` with no Bot API call. If the Bot API result cannot be stored, the caller gets `issuance: 'unknown'` and must not issue again. A later retry returns the single stored link. `settled` and `refunded` return `issuance: 'terminal'` and a null `invoiceUrl` (the historical URL stays on the row for support). A definite Bot API error cancels that claim so a new key can retry. Subscription `amountStars` must be an integer from 1 to 10000.",
+    "Schema: `gb_stars_orders` adds nullable `issuance_claim`, `pre_checkout_claim_token`, and `pre_checkout_answer_intent`. Re-export the table and run `npx tgcloud migrate`. Existing `created` rows with a null claim remain issuable and are not rewritten until a claim wins.",
+    "Support & reconciliation boundary: `createStarsOrderAndInvoice` only creates the order and invoice link; never grant entitlements or credits until `stars-settlement-ledger` processes `successful_payment`. A stuck `issuance_claim` on `created` is fail-closed: reconcile Telegram invoices before clearing it."
   ],
   "sources": [
     "https://core.telegram.org/bots/api#sendinvoice",

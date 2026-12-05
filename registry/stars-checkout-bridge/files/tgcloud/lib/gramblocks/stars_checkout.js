@@ -7,6 +7,7 @@ import {
   createStarsOrderAndInvoice,
   decodeInvoicePayload,
   defaultNowSeconds,
+  generateClaimToken,
   resolveCatalogItem,
 } from './stars_orders.js';
 import { gbStarsOrders } from './stars_orders_schema.js';
@@ -53,7 +54,11 @@ export function getConfiguredStarsCatalog() {
  * Claims an immutable `preCheckoutQueryId` so a distinct query cannot approve the same
  * one-time order (double-charge guard). Same-query replays are allowed; if answer outcome
  * is unknown, create a fresh order only after receipt reconciliation — never a new query ID.
- * Never grants entitlements or marks an order settled.
+ * A post-claim budget release restores the open status only when this worker's claim token
+ * still matches and `preCheckoutAnswerIntent` is null (approval was never committed by this
+ * worker or a peer). Otherwise the claim stays and the query is left unanswered (fail closed).
+ * Legacy `pre_checked` rows with a null claim token are never released.
+ * Never grants entitlements or marks an order settled. There is no sleep in this handler.
  *
  * @param {Object} preCheckoutQuery - Telegram `PreCheckoutQuery` update object.
  * @param {Object} options
@@ -93,6 +98,10 @@ export async function handlePreCheckoutQuery(
 
   const fromUserId = Number.isSafeInteger(preCheckoutQuery?.from?.id) ? preCheckoutQuery.from.id : null;
 
+  function unanswered(reason, orderId = null) {
+    return { ok: false, answered: false, reason, orderId, telegramUserId: fromUserId };
+  }
+
   async function reject(reason, errorMessage, orderId = null) {
     try {
       await api.answerPreCheckoutQuery({
@@ -113,8 +122,204 @@ export async function handlePreCheckoutQuery(
     }
   }
 
+  async function loadOrder(orderId) {
+    const row = await db
+      .select()
+      .from(gbStarsOrders)
+      .where(and(eq(gbStarsOrders.orderId, orderId), eq(gbStarsOrders.telegramUserId, fromUserId)))
+      .get();
+    return row ?? null;
+  }
+
+  function approvalMayBeInFlight(snap) {
+    if (!snap || snap.preCheckoutQueryId !== queryId) return false;
+    if (snap.preCheckoutAnswerIntent === 'approve') return true;
+    if (snap.status === 'pre_checked') return true;
+    return typeof snap.preCheckoutClaimToken === 'string' && snap.preCheckoutClaimToken.length > 0;
+  }
+
+  async function noteRejectFence(orderId) {
+    const updated = await db
+      .update(gbStarsOrders)
+      .set({ preCheckoutAnswerIntent: 'reject', updatedAt: now() })
+      .where(
+        and(
+          eq(gbStarsOrders.orderId, orderId),
+          eq(gbStarsOrders.telegramUserId, fromUserId),
+          inArray(gbStarsOrders.status, OPEN_PRECHECKOUT_STATUSES),
+          isNull(gbStarsOrders.preCheckoutClaimToken),
+          isNull(gbStarsOrders.preCheckoutAnswerIntent),
+          or(isNull(gbStarsOrders.preCheckoutQueryId), eq(gbStarsOrders.preCheckoutQueryId, queryId)),
+        ),
+      )
+      .returning()
+      .run();
+    return Boolean(updated?.length);
+  }
+
+  async function clearRejectFence(orderId) {
+    await db
+      .update(gbStarsOrders)
+      .set({ preCheckoutAnswerIntent: null, updatedAt: now() })
+      .where(
+        and(
+          eq(gbStarsOrders.orderId, orderId),
+          eq(gbStarsOrders.telegramUserId, fromUserId),
+          inArray(gbStarsOrders.status, OPEN_PRECHECKOUT_STATUSES),
+          isNull(gbStarsOrders.preCheckoutClaimToken),
+          eq(gbStarsOrders.preCheckoutAnswerIntent, 'reject'),
+        ),
+      )
+      .run();
+  }
+
+  /**
+   * Pre-claim timeout. Answers `ok: false` only when no claim token and no approve
+   * intent are stored. A reject fence blocks a peer from claiming until this answer
+   * finishes. If a peer already committed to approval, leave the row alone and do
+   * not answer (fail closed).
+   */
+  async function handleBudgetExceeded(knownOrder) {
+    let snap = knownOrder ?? null;
+    let knownId = snap?.orderId ?? null;
+    if (!snap && fromUserId) {
+      const decoded = decodeInvoicePayload(preCheckoutQuery?.invoice_payload);
+      if (decoded.valid) {
+        knownId = decoded.orderId;
+        try {
+          snap = await loadOrder(decoded.orderId);
+        } catch {
+          return reject('pre_checkout_deadline_exceeded', 'Checkout confirmation timed out. Please try again.', knownId);
+        }
+      }
+    }
+    if (snap && approvalMayBeInFlight(snap)) {
+      return unanswered('pre_checkout_deadline_fail_closed', snap.orderId);
+    }
+    if (snap && OPEN_PRECHECKOUT_STATUSES.includes(snap.status)) {
+      try {
+        const fenced = await noteRejectFence(snap.orderId);
+        if (!fenced) {
+          const again = await loadOrder(snap.orderId);
+          if (again && (approvalMayBeInFlight(again) || again.preCheckoutAnswerIntent === 'approve')) {
+            return unanswered('pre_checkout_deadline_fail_closed', snap.orderId);
+          }
+          if (again?.preCheckoutAnswerIntent === 'reject') {
+            return unanswered('pre_checkout_reject_fenced', snap.orderId);
+          }
+        } else {
+          const rejected = await reject(
+            'pre_checkout_deadline_exceeded',
+            'Checkout confirmation timed out. Please try again.',
+            snap.orderId,
+          );
+          try {
+            await clearRejectFence(snap.orderId);
+          } catch {
+            // Fence left in place. Claim CAS requires a null intent, so approval stays blocked.
+          }
+          return rejected;
+        }
+      } catch {
+        return unanswered('pre_checkout_deadline_fail_closed', snap.orderId);
+      }
+    }
+    return reject(
+      'pre_checkout_deadline_exceeded',
+      'Checkout confirmation timed out. Please try again.',
+      knownId,
+    );
+  }
+
+  async function answerApproved(orderId) {
+    try {
+      await api.answerPreCheckoutQuery({
+        pre_checkout_query_id: queryId,
+        ok: true,
+      });
+      return { ok: true, answered: true, reason: 'approved', orderId, telegramUserId: fromUserId };
+    } catch (err) {
+      // Intent stays `approve` and the query ID stays claimed. Do not release.
+      return {
+        ok: false,
+        answered: false,
+        reason: 'answer_pre_checkout_failed',
+        orderId,
+        telegramUserId: fromUserId,
+        error: err?.message || String(err),
+      };
+    }
+  }
+
+  /**
+   * Commit to approval before calling Telegram. `claimToken` null is a same-query
+   * replay: it may set the intent, but it cannot release another worker's claim.
+   * @param {string | null} claimToken
+   * @param {string} orderId
+   */
+  async function markApproval(claimToken, orderId) {
+    const conds = [
+      eq(gbStarsOrders.orderId, orderId),
+      eq(gbStarsOrders.telegramUserId, fromUserId),
+      eq(gbStarsOrders.status, 'pre_checked'),
+      eq(gbStarsOrders.preCheckoutQueryId, queryId),
+      isNull(gbStarsOrders.preCheckoutAnswerIntent),
+    ];
+    if (claimToken) conds.push(eq(gbStarsOrders.preCheckoutClaimToken, claimToken));
+    const updated = await db
+      .update(gbStarsOrders)
+      .set({ preCheckoutAnswerIntent: 'approve', updatedAt: now() })
+      .where(and(...conds))
+      .returning()
+      .run();
+    if (updated?.length) return updated[0];
+    const row = await loadOrder(orderId);
+    if (
+      row &&
+      row.status === 'pre_checked' &&
+      row.preCheckoutQueryId === queryId &&
+      row.preCheckoutAnswerIntent === 'approve' &&
+      (!claimToken || row.preCheckoutClaimToken === claimToken)
+    ) {
+      return row;
+    }
+    return null;
+  }
+
+  /**
+   * Restore the open status only if this token still owns the row and nobody has
+   * committed to `ok: true`. A failed release is fail-closed: the claim stays.
+   * @param {string} claimToken
+   * @param {string} orderId
+   * @param {'created' | 'invoice_issued'} restoreStatus
+   */
+  async function releaseUntouchedClaim(claimToken, orderId, restoreStatus) {
+    const updated = await db
+      .update(gbStarsOrders)
+      .set({
+        status: restoreStatus,
+        preCheckoutQueryId: null,
+        preCheckoutClaimToken: null,
+        preCheckoutAnswerIntent: null,
+        updatedAt: now(),
+      })
+      .where(
+        and(
+          eq(gbStarsOrders.orderId, orderId),
+          eq(gbStarsOrders.telegramUserId, fromUserId),
+          eq(gbStarsOrders.status, 'pre_checked'),
+          eq(gbStarsOrders.preCheckoutQueryId, queryId),
+          eq(gbStarsOrders.preCheckoutClaimToken, claimToken),
+          isNull(gbStarsOrders.preCheckoutAnswerIntent),
+        ),
+      )
+      .returning()
+      .run();
+    return Boolean(updated?.length);
+  }
+
   if (nowMs() - start > deadlineMs) {
-    return reject('pre_checkout_deadline_exceeded', 'Checkout confirmation timed out. Please try again.');
+    return handleBudgetExceeded(null);
   }
 
   if (!fromUserId || fromUserId <= 0) {
@@ -143,7 +348,7 @@ export async function handlePreCheckoutQuery(
   }
 
   if (nowMs() - start > deadlineMs) {
-    return reject('pre_checkout_deadline_exceeded', 'Checkout confirmation timed out. Please try again.', orderId);
+    return handleBudgetExceeded(order);
   }
 
   if (!order) {
@@ -161,9 +366,11 @@ export async function handlePreCheckoutQuery(
     } catch {
       return reject('sku_unavailable', 'This item is no longer available.', orderId);
     }
-    if (item.amountStars !== order.expectedAmountStars || item.currency !== order.currency) {
+    if (item.currency !== order.currency) {
       return reject('catalog_price_changed', 'Item price changed. Please start a new checkout.', orderId);
     }
+    // Stored order amount stays authoritative after issuance. A later catalog
+    // edit must not block payment of the invoice already created at that price.
   }
 
   if (order.status === 'settled' || order.status === 'refunded' || order.status === 'cancelled') {
@@ -187,77 +394,100 @@ export async function handlePreCheckoutQuery(
     return reject(`ineligible_order_status:${order.status}`, 'This order is no longer open for payment.', orderId);
   }
 
+  const restoreStatus = order.invoiceUrl ? 'invoice_issued' : 'created';
+
+  async function finishReplayOrLostClaim() {
+    const refreshed = await loadOrder(orderId);
+    if (!refreshed) {
+      return reject('order_state_raced', 'Order status changed during checkout. Please try again.', orderId);
+    }
+    if (refreshed.preCheckoutAnswerIntent === 'reject') {
+      return unanswered('pre_checkout_reject_fenced', orderId);
+    }
+    if (refreshed.preCheckoutQueryId && refreshed.preCheckoutQueryId !== queryId) {
+      return reject(
+        'pre_checkout_query_locked',
+        'This order already has a pending checkout confirmation. Start a new order after reconciling any receipt.',
+        orderId,
+      );
+    }
+    if (refreshed.status === 'settled' || refreshed.status === 'refunded' || refreshed.status === 'cancelled') {
+      return reject(
+        `ineligible_order_status:${refreshed.status}`,
+        'This order is no longer open for payment.',
+        orderId,
+      );
+    }
+    if (refreshed.status === 'pre_checked' && refreshed.preCheckoutQueryId === queryId) {
+      if (nowMs() - start > deadlineMs) {
+        // This call does not hold an untouched claim. Do not release and do not answer false.
+        return unanswered('pre_checkout_deadline_fail_closed', orderId);
+      }
+      const marked = await markApproval(null, orderId);
+      if (!marked) {
+        return reject('order_state_raced', 'Order status changed during checkout. Please try again.', orderId);
+      }
+      return answerApproved(orderId);
+    }
+    return reject('order_state_raced', 'Order status changed during checkout. Please try again.', orderId);
+  }
+
+  let claimed = null;
   try {
-    const nowSec = now();
-    // CAS: claim immutable query ID from open statuses, or replay the same query ID on pre_checked.
+    const claimToken = generateClaimToken(nowMs());
     const updated = await db
       .update(gbStarsOrders)
       .set({
         status: 'pre_checked',
         preCheckoutQueryId: queryId,
-        updatedAt: nowSec,
+        preCheckoutClaimToken: claimToken,
+        updatedAt: now(),
       })
       .where(
         and(
           eq(gbStarsOrders.orderId, orderId),
           eq(gbStarsOrders.telegramUserId, fromUserId),
-          or(
-            and(
-              inArray(gbStarsOrders.status, OPEN_PRECHECKOUT_STATUSES),
-              or(isNull(gbStarsOrders.preCheckoutQueryId), eq(gbStarsOrders.preCheckoutQueryId, queryId)),
-            ),
-            and(eq(gbStarsOrders.status, 'pre_checked'), eq(gbStarsOrders.preCheckoutQueryId, queryId)),
-          ),
+          inArray(gbStarsOrders.status, OPEN_PRECHECKOUT_STATUSES),
+          or(isNull(gbStarsOrders.preCheckoutQueryId), eq(gbStarsOrders.preCheckoutQueryId, queryId)),
+          isNull(gbStarsOrders.preCheckoutClaimToken),
+          isNull(gbStarsOrders.preCheckoutAnswerIntent),
         ),
       )
       .returning()
       .run();
-
-    if (!updated || updated.length === 0) {
-      const refreshed = await db
-        .select()
-        .from(gbStarsOrders)
-        .where(eq(gbStarsOrders.orderId, orderId))
-        .get();
-      if (
-        refreshed?.preCheckoutQueryId &&
-        refreshed.preCheckoutQueryId !== queryId
-      ) {
-        return reject(
-          'pre_checkout_query_locked',
-          'This order already has a pending checkout confirmation. Start a new order after reconciling any receipt.',
-          orderId,
-        );
-      }
-      return reject('order_state_raced', 'Order status changed during checkout. Please try again.', orderId);
-    }
+    claimed = updated?.[0] ? claimToken : null;
   } catch {
     return reject('pre_check_write_failed', 'Temporary checkout error. Please try again.', orderId);
   }
 
+  if (!claimed) {
+    try {
+      return await finishReplayOrLostClaim();
+    } catch {
+      return reject('pre_check_write_failed', 'Temporary checkout error. Please try again.', orderId);
+    }
+  }
+
   if (nowMs() - start > deadlineMs) {
-    return reject('pre_checkout_deadline_exceeded', 'Checkout confirmation timed out. Please try again.', orderId);
+    try {
+      const released = await releaseUntouchedClaim(claimed, orderId, restoreStatus);
+      if (released) {
+        return reject('pre_checkout_deadline_exceeded', 'Checkout confirmation timed out. Please try again.', orderId);
+      }
+    } catch {
+      return unanswered('pre_checkout_deadline_fail_closed', orderId);
+    }
+    return unanswered('pre_checkout_deadline_fail_closed', orderId);
   }
 
   try {
-    await api.answerPreCheckoutQuery({
-      pre_checkout_query_id: queryId,
-      ok: true,
-    });
-    return { ok: true, answered: true, reason: 'approved', orderId, telegramUserId: fromUserId };
-  } catch (err) {
-    // Unknown answer outcome: order remains locked to this query ID. Replays of the same
-    // query may retry answerPreCheckoutQuery; a fresh order is required only after receipt
-    // reconciliation confirms whether Stars were debited.
-    return {
-      ok: false,
-      answered: false,
-      reason: 'answer_pre_checkout_failed',
-      orderId,
-      telegramUserId: fromUserId,
-      error: err?.message || String(err),
-    };
+    const marked = await markApproval(claimed, orderId);
+    if (!marked) return unanswered('pre_checkout_approval_unproven', orderId);
+  } catch {
+    return unanswered('pre_checkout_approval_unproven', orderId);
   }
+
+  return answerApproved(orderId);
 }
 
 /**
@@ -285,7 +515,9 @@ export async function handlePreCheckoutQuery(
  *   invoiceUrl: string | null,
  *   status: string,
  *   settled: false,
- *   reused: boolean
+ *   reused: boolean,
+ *   issuance: 'issued' | 'in_progress' | 'unknown' | 'terminal',
+ *   payable: boolean
  * }>}
  */
 export async function handleCheckoutEndpoint(
@@ -309,7 +541,7 @@ export async function handleCheckoutEndpoint(
   const sku = typeof input?.sku === 'string' ? input.sku : '';
   const idempotencyKey = typeof input?.idempotencyKey === 'string' ? input.idempotencyKey : undefined;
 
-  const { order, invoiceUrl, reused } = await createStarsOrderAndInvoice({
+  const { order, invoiceUrl, reused, issuance, payable } = await createStarsOrderAndInvoice({
     telegramUserId: verifiedUserId,
     sku,
     catalog,
@@ -329,5 +561,7 @@ export async function handleCheckoutEndpoint(
     status: order.status,
     settled: false,
     reused,
+    issuance,
+    payable,
   };
 }

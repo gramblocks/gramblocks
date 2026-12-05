@@ -75,7 +75,19 @@ export async function startStarsCheckout({
   }
 
   const checkout = await callServerless(webApp, endpoint, { sku, idempotencyKey });
-  if (!checkout?.invoiceUrl || !checkout?.orderId) {
+  if (!checkout?.orderId) {
+    throw new Error('Server checkout endpoint did not return orderId and invoiceUrl');
+  }
+  if (!checkout.invoiceUrl) {
+    if (checkout.issuance === 'in_progress') {
+      throw new Error('Invoice issuance is already in progress; retry the same idempotency key');
+    }
+    if (checkout.issuance === 'unknown') {
+      throw new Error('Invoice issuance outcome is unknown; reconcile before retrying payment');
+    }
+    if (checkout.issuance === 'terminal') {
+      throw new Error('This checkout is finished and has no payable invoice');
+    }
     throw new Error('Server checkout endpoint did not return orderId and invoiceUrl');
   }
 
