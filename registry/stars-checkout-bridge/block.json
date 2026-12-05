@@ -1,0 +1,22 @@
+{
+  "id": "stars-checkout-bridge",
+  "name": "Stars pre-checkout gate and Mini App bridge",
+  "description": "Enforces Telegram's 10-second pre-checkout validation deadline, verified Mini App invoice RPC, and non-authoritative browser openInvoice helper.",
+  "category": "payments",
+  "version": "0.1.0",
+  "dependencies": ["stars-catalog-orders"],
+  "integration": [
+    "Pre-checkout handler wiring (`tgcloud/handlers/pre_checkout_query.js`): `import { handlePreCheckoutQuery } from '../lib/gramblocks/stars_checkout.js'; export default async function (query) { return handlePreCheckoutQuery(query, { catalog }); }`.",
+    "Mini App endpoint wiring: call `configureStarsCheckout({ catalog })` during initialization before `gramblocks_stars_checkout` handles `Telegram.WebApp.Serverless.call('gramblocks_stars_checkout', { sku, idempotencyKey })`.",
+    "Frontend wiring: import `startStarsCheckout` from `gramblocks-web/stars-checkout.js`. When `uiStatus === 'paid'` or `'pending'`, `settled` remains `false` and `awaitingSettlement` is `true` — poll `stars-entitlements` instead of granting access from the client callback.",
+    "Timeout & duplicate handling: `handlePreCheckoutQuery` enforces an 8000 ms default budget inside Telegram's hard 10-second `BOT_PRECHECKOUT_TIMEOUT` window, rejecting expired or mismatched queries via `answerPreCheckoutQuery({ ok: false })`. Already-settled or refunded orders are rejected to avoid double charges.",
+    "Support & reconciliation boundary: `pre_checkout_query` only authorizes Telegram to debit Stars; it never grants digital goods. Actual fulfillment happens solely in `stars-settlement-ledger`."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#precheckoutquery",
+    "https://core.telegram.org/bots/api#answerprecheckoutquery",
+    "https://core.telegram.org/bots/webapps#initializing-mini-apps",
+    "https://core.telegram.org/bots/payments-stars"
+  ],
+  "verification": ["local", "emulation"]
+}

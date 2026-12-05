@@ -1,0 +1,21 @@
+{
+  "id": "stars-refunds",
+  "name": "Stars refunds and reversal",
+  "description": "Idempotent bot-initiated refundStarPayment execution, refunded_payment service message handling, and out-of-order reversal protection.",
+  "category": "payments",
+  "version": "0.1.0",
+  "dependencies": ["stars-settlement-ledger", "stars-entitlements"],
+  "integration": [
+    "Schema wiring: re-export `export { gbStarsRefunds } from './lib/gramblocks/stars_refunds_schema.js';` in `tgcloud/schema.js` and run `npx tgcloud migrate`.",
+    "Message handler wiring (`tgcloud/handlers/message.js`): `import { handleRefundedPayment } from '../lib/gramblocks/stars_refunds.js'; if (message.refunded_payment) { await handleRefundedPayment(message, { onRevoke: async (ctx) => { /* optional subscription or usage reversal */ } }); }`.",
+    "Support refund wiring: call `await issueStarRefund({ telegramUserId, telegramPaymentChargeId, reason, onRevoke })` from an admin/support action. If `api.refundStarPayment` fails, the refund record stays `'failed'` so support can retry without prematurely revoking entitlements.",
+    "Delayed & reordered event handling: `handleRefundedPayment` writes `refund:<chargeId>` into `gb_stars_ledger` even if `successful_payment` arrives later, causing delayed settlements for that charge ID to become `'superseded_by_refund'` with zero grants.",
+    "Support & reconciliation boundary: Telegram Stars refunds via `refundStarPayment` are full refunds keyed strictly by `(user_id, telegram_payment_charge_id)` and must match the original settling user."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#refundstarpayment",
+    "https://core.telegram.org/bots/api#refundedpayment",
+    "https://core.telegram.org/bots/payments-stars"
+  ],
+  "verification": ["local", "emulation"]
+}

@@ -1,0 +1,21 @@
+{
+  "id": "stars-channel-access",
+  "name": "Stars channel subscription links",
+  "description": "Creates, renames, and revokes paid Telegram channel subscription invite links using createChatSubscriptionInviteLink.",
+  "category": "payments",
+  "version": "0.1.0",
+  "dependencies": ["stars-catalog-orders"],
+  "integration": [
+    "Schema wiring: re-export `export { gbStarsChannelLinks } from './lib/gramblocks/stars_channel_access_schema.js';` in `tgcloud/schema.js` and run `npx tgcloud migrate`.",
+    "Prerequisites: the bot must be an administrator of the target Telegram channel with the `can_invite_users` right.",
+    "Create link wiring: `import { createChannelSubscriptionLink } from './lib/gramblocks/stars_channel_access.js'; const link = await createChannelSubscriptionLink({ chatId: -1001234567890, subscriptionPrice: 100, name: 'VIP Monthly' });` (enforces `subscriptionPeriod === 2592000` and `subscriptionPrice` in `1..10000` Stars).",
+    "Manage links: use `renameChannelSubscriptionLink({ chatId, inviteLink, name })` and `revokeChannelSubscriptionLink({ chatId, inviteLink })`.",
+    "Support & reconciliation boundary: Telegram directly bills channel subscribers joining via `createChatSubscriptionInviteLink` (with `chat_member` updates reflecting joins/leaves); revoking the link stops new joins without prematurely evicting already-paid members."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#createchatsubscriptioninvitelink",
+    "https://core.telegram.org/bots/api#editchatsubscriptioninvitelink",
+    "https://core.telegram.org/bots/api#revokechatinvitelink"
+  ],
+  "verification": ["local", "emulation"]
+}

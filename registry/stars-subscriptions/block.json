@@ -1,0 +1,21 @@
+{
+  "id": "stars-subscriptions",
+  "name": "Stars recurring subscriptions",
+  "description": "30-day Telegram Stars recurring subscription lifecycle with monotonic renewal tracking, Bot API cancellation, and refund revocation.",
+  "category": "payments",
+  "version": "0.1.0",
+  "dependencies": ["stars-catalog-orders", "stars-settlement-ledger", "stars-entitlements"],
+  "integration": [
+    "Schema wiring: re-export `export { gbStarsSubscriptions } from './lib/gramblocks/stars_subscriptions_schema.js';` in `tgcloud/schema.js` and run `npx tgcloud migrate`.",
+    "Settlement wiring: inside `handleSuccessfulPayment`'s `onSettle`, if `ctx.isRecurring`, call `await applySubscriptionPayment(ctx, { entitlementId: 'pro' });`.",
+    "Cancel/resume wiring: call `await setSubscriptionAutoRenew({ telegramUserId, sku: 'pro_month', isCanceled: true })` (calls `api.editUserStarSubscription` with the subscription's `initialChargeId` while keeping user access until `currentPeriodEnd`).",
+    "Delayed & duplicate renewal handling: renewals arrive as `successful_payment` with `is_recurring: true`, a new `telegram_payment_charge_id`, and `subscription_expiration_date`. Conditional upsert ignores duplicate charge IDs and prevents reordered older renewals from shrinking `currentPeriodEnd`.",
+    "Support & reconciliation boundary: Telegram only supports `subscription_period: 2592000` (30 days). On refund, wire `revokeSubscriptionByCharge` into `stars-refunds`'s `onRevoke` callback so both subscription and entitlement revoke immediately."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#createinvoicelink",
+    "https://core.telegram.org/bots/api#edituserstarsubscription",
+    "https://core.telegram.org/bots/api#successfulpayment"
+  ],
+  "verification": ["local", "emulation"]
+}
