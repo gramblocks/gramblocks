@@ -1077,11 +1077,13 @@ select.tier-select {
 .step-list {
   padding-left: 20px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
 }
 
 .step-list li {
   padding-left: 4px;
+  overflow-wrap: anywhere;
 }
 
 .tier-table {

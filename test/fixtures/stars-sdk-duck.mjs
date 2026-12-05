@@ -759,6 +759,12 @@ export function registerSdkDuckModuleHooks(getContext) {
           shortCircuit: true,
           source: `
             import { getActiveSdkDuck } from ${JSON.stringify(selfUrl)};
+            export class EndpointError extends Error {
+              constructor(message, parameters) {
+                super(message);
+                this.parameters = parameters;
+              }
+            }
             export const db = new Proxy({}, {
               get(_t, prop) {
                 const target = getActiveSdkDuck().db;

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GramBlocks Stars test</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script type="module" src="./stars.js"></script>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+    body { margin: 1.25rem; line-height: 1.5; }
+    button { display: block; min-height: 44px; margin-block: .5rem; }
+    output { display: block; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>Disposable Stars test</h1>
+  <p>Use the test account and budget agreed with the maintainer. Telegram opens the invoice sheet for confirmation.</p>
+  <button type="button" data-sku="live_unlock" disabled>Open invoice for test unlock</button>
+  <button type="button" data-sku="live_credits" disabled>Open invoice for 10 test credits</button>
+  <button type="button" data-sku="live_subscription" disabled>Open invoice for test subscription</button>
+  <p>Each invoice costs 1 Star. The subscription renews every 30 days until canceled.</p>
+  <button type="button" id="refresh">Check server state</button>
+  <output id="status" aria-live="polite">Open this test from inside Telegram.</output>
+</body>
+</html>

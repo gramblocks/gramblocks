@@ -11,11 +11,12 @@
  * Allowlist may also come from GRAMBLOCKS_LIVE_ALLOWLIST.
  */
 
-import { mkdir, mkdtemp, readdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, posix } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { run } from '../lib/cli/index.js'
+import { buildRegistry } from './build-registry.mjs'
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url))
 const SCHEMA_MODULE_RE = /(?:-schema|\.schema|_schema)\.js$/
@@ -277,6 +278,11 @@ export async function prepareLiveProject(options = {}) {
   await write('tgcloud/endpoints/gramblocks_live_migration.js', renderMigrationEndpoint(schemaExports))
   await write('live-web/index.html', renderMiniAppHtml())
   await write('live-web/app.js', renderMiniAppScript())
+  // Staged outside the directories scanned by tgcloud push.
+  await cp(join(ROOT, 'fixtures/live-stars'), join(projectRoot, 'live/stars'), { recursive: true })
+  await write('live/stars/live-web/stars-checkout.js', await readFile(
+    join(projectRoot, 'gramblocks-web/stars-checkout.js'), 'utf8',
+  ))
   await write(
     'live/migration-proof.json',
     JSON.stringify(
@@ -333,7 +339,7 @@ Options:
   --allowlist <ids>       Required positive Telegram user ids (or GRAMBLOCKS_LIVE_ALLOWLIST)
   --out <dir>             Empty or nonexistent output directory (default: temp dir)
   --schema-mode <mode>    baseline (default) or additive
-  --registry <path>       Alternate registry.json (default: dist/registry.json)
+  --registry <path>       Use a trusted registry.json (default: build from registry/)
   -h, --help              Show this help
 
 Offline only: installs blocks via the local CLI run() API, composes schema.js,
@@ -350,11 +356,8 @@ async function loadSnapshot(options) {
       options.registry
     )
   }
-  const registryPath = options.registryPath
-    ? options.registryPath
-    : join(options.packageRoot ?? ROOT, 'dist/registry.json')
-  const text = await readFile(registryPath, 'utf8')
-  return JSON.parse(text)
+  if (options.registryPath) return JSON.parse(await readFile(options.registryPath, 'utf8'))
+  return buildRegistry(join(options.packageRoot ?? ROOT, 'registry'))
 }
 
 /**

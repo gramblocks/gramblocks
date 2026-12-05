@@ -63,4 +63,30 @@ Open the hosted Mini App through the test bot. As the allowlisted account, confi
 
 Telegram documents free Stars testing in the separate test environment. Serverless CLI Access and hosting there still require confirmation. A classic Bot API test there establishes Bot API behavior. Use [the Stars integration guide](stars-checkout.md) before connecting payment handlers. [Telegram Stars testing](https://core.telegram.org/bots/payments-stars#testing-payments)
 
+### Activate the staged Stars fixture
+
+After non-money verification and separate approval for the payment environment, copy the staged test routes and browser files into the disposable app. The fixture offers three products at 1 Star each. The subscription renews after 30 days. Cancel auto-renewal when the test ends unless a renewal run was approved.
+
+```sh
+cp -R live/stars/tgcloud/. tgcloud/
+cp -R live/stars/live-web/. live-web/
+tgcloud push
+```
+
+Set the disposable Mini App URL in @BotFather to the printed app URL with `/stars.html` appended. Open it in Telegram and choose one invoice at a time. The buttons become available after the authenticated server check. Compare sheet status with the server's unlock, subscription and credit values.
+
+For audit, refund, cancellation and recovery, use the staged operator endpoint through `tgcloud run`. Place it in the local endpoint directory for the duration of the operator session and remove it before any push. The operator rejects Telegram Mini App context. The payer ID must be in the fixture allowlist.
+
+```sh
+(
+  operator=tgcloud/endpoints/gramblocks_live_stars_operator.js
+  trap 'rm -f "$operator"' EXIT
+  cp live/stars/cli/gramblocks_live_stars_operator.js "$operator"
+  tgcloud run endpoints/gramblocks_live_stars_operator "{ action: 'orders', telegramUserId: $GRAMBLOCKS_LIVE_USER_ID }"
+  tgcloud run endpoints/gramblocks_live_stars_operator "{ action: 'audit', telegramUserId: $GRAMBLOCKS_LIVE_USER_ID }"
+)
+```
+
+Use the same command with `action: 'refund'` and the selected `chargeId`, or `action: 'recover'` after an unknown refund result. Use `cancel` and `resume` on the test subscription and `consume` with a unique `requestId` to check prepaid units. Use `settle` to replay pending delivery. Confirm the final access and credit state in the Mini App. A paid channel join still requires its own disposable channel and budget.
+
 For each live check, record the commit, pinned CLI version, test environment, Telegram client version where applicable, modules exercised, expected outcome, and observed outcome. Keep logs and evidence limited to the test scope and redact user IDs, charge IDs, and credentials.

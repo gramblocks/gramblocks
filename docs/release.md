@@ -1,10 +1,10 @@
 # Release runbook
 
-Baseline commit: `336279d`. Current repository state: `gramblocks/gramblocks` is private and `package.json` preserves `"private": true` until all approval gates below are satisfied.
+`gramblocks/gramblocks` and `@gramblocks/cli` remain private during the release rehearsal. Record the exact candidate commit with its verification results before approval.
 
 ## Package and repository identity
 
-| Surface | Exact identifier | Status at `336279d` |
+| Surface | Exact identifier | Rehearsal status |
 | --- | --- | --- |
 | npm scope | `@gramblocks` | Verified owned by `sea-deep` ([foundation.md](foundation.md)) |
 | Scoped npm package | `@gramblocks/cli` (`0.1.0`, bin `gramblocks` -> `bin/gramblocks.js`) | `"private": true`, zero runtime npm dependencies, Node `>=22.15.0`, MIT |
@@ -21,7 +21,7 @@ Run the offline candidate verification locally before requesting any visibility 
 npm test
 npm run build
 npm run bench
-node scripts/release-check.mjs
+npm run check:release
 ```
 
 Pass `--json` to `node scripts/release-check.mjs --json` for a machine-readable report. Every check runs locally with `npm_config_offline=true` and writes no external state:
@@ -30,10 +30,10 @@ Pass `--json` to `node scripts/release-check.mjs --json` for a machine-readable 
 2. **Snapshot reproducibility**: Rebuilds `registry/` via `scripts/build-registry.mjs` and checks byte-for-byte parity with `dist/registry.json` (`44` blocks, `82` files).
 3. **Private tarball validation**: Runs `npm pack --json --silent --pack-destination <tmp>`, inspects `tar -tf` entries against the allowlist (`bin/`, `lib/`, `dist/registry.json`, `LICENSE`, `README.md`, `package.json`), rejects leaked source/test/config paths, and verifies `package/dist/registry.json` inside the `.tgz` matches `dist/registry.json` byte-for-byte.
 4. **Isolated `tgcloud` fixture install**: Installs the packed `.tgz` via `npm install --offline --no-audit --no-fund --save-dev` into a temporary `tgcloud` project containing existing `tgcloud/handlers/message.js` and `tgcloud/schema.js`, runs `npx --no -- gramblocks --version`, `list --json`, `view`, `add --dry-run`, full-catalogue `add`, `status --json`, and idempotent repeat `add`.
-5. **Website and subpath consistency**: Builds `site/build.mjs` into an isolated temporary directory, confirms `registry.json` and `assets/callback-router.js` byte equality, checks embedded `#registry-snapshot` and per-block `source.json` parity across all `44` blocks, and validates every relative HTML/asset reference (`1,157` refs across `46` pages) with zero root-absolute `/` paths.
+5. **Website and subpath consistency**. Builds the site into an isolated directory, checks the registry, embedded discovery data and source assets, and resolves relative links across the 46 pages. A second build verifies canonical URLs and social preview metadata with an HTTPS subpath.
 6. **Brand and social asset bytes**: Validates byte equality, PNG IHDR dimensions (`social-preview.png` `1200x630`, `avatar.png` `512x512`), static SVG structure (`favicon.svg`, `logo-mark.svg`, `logo-wordmark.svg`), and self-hosted Hanken Grotesk font files + `OFL.txt`.
 
-Live execution remains separate: run `TGCLOUD_TOKEN=<dedicated_test_bot_token> npm run test:live-smoke` locally on a dedicated test bot before claiming `live` compatibility ([verification.md](verification.md)). Never store `TGCLOUD_TOKEN` in the repository or CI deploy configuration.
+Complete the scoped [live verification runbook](live-verification.md) before requesting public release approval. Keep `TGCLOUD_TOKEN` in the test environment, outside the repository and release configuration.
 
 ## Approval gates before launch
 
@@ -43,7 +43,7 @@ Do not change repository visibility, enable release workflows, publish to npm, o
 
 - Confirm `.github/workflows/check.yml` passes on Node `22` and `24` (`npm ci --ignore-scripts`, `npm test`, `npm run build:site`, `npm pack --dry-run`).
 - Confirm `node scripts/release-check.mjs` exits `0`.
-- Confirm launch notes and site copy match verified evidence (`local` 44/44, `emulation` 41/44, `live` unverified until a dedicated live run is recorded).
+- Confirm launch notes and site copy match the recorded live workflow results for this candidate, including the native Mini App and Stars paths.
 
 ### 2. Repository visibility gate (`private` -> `public`)
 
@@ -74,8 +74,7 @@ Primary references:
 Deployment requirements:
 
 - Set repository **Settings -> Pages -> Source** to **GitHub Actions**.
-- Build `dist/site/` cleanly via `npm run build`, upload `dist/site` with `actions/upload-pages-artifact`, and deploy with `actions/deploy-pages` (`permissions: { pages: write, id-token: write, contents: read }`).
-- Subpath hosting: `site/build.mjs` emits strictly relative links (`./`, `../`, `../../`) so the site works at `https://gramblocks.github.io/gramblocks/` without a base-path rewrite. Note that `og:image` also uses a relative path (`./assets/brand/social-preview.png` on `index.html`) for subpath portability; if a canonical origin is later fixed for strict Open Graph crawlers, update `renderHead` then.
+- Build with `GRAMBLOCKS_SITE_BASE=https://gramblocks.github.io/gramblocks/ npm run build` for the planned Pages project URL. Upload `dist/site` with `actions/upload-pages-artifact` and deploy with `actions/deploy-pages` (`permissions: { pages: write, id-token: write, contents: read }`). The base provides absolute canonical and social-preview URLs. Navigation and assets continue to use relative links.
 
 ### 5. Tag and public announcement gate
 

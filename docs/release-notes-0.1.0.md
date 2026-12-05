@@ -1,6 +1,6 @@
 # GramBlocks 0.1.0 — Release notes and draft developer launch copy
 
-Status at baseline commit `336279d`: **pre-release candidate** (`"private": true` preserved in `package.json`, repository `gramblocks/gramblocks` currently private, public npm publish and GitHub Pages deploy pending maintainer approval gates in [release.md](release.md)).
+**Private release candidate.** Public release requires successful live verification and maintainer approval. [Release runbook](release.md)
 
 ---
 
@@ -27,7 +27,7 @@ GramBlocks is an independent, MIT-licensed source block registry and CLI for **T
 ### Current verification status and limitations
 
 - **Verified (`local` & `emulation`)**:
-  - `npm test` passes (`107` tests across `30` suites): manifest/digest reproducibility, CLI install/update/drift/symlink safety, full-catalogue installation and restricted V8 module-boundary import checks (`sdk`, `sdk/db`, `sdk/api`, `sdk/fetch`, no Node globals), SQLite concurrency/CAS/idempotency tests, and adverse Stars payment/refund/usage tests using SDK-shaped substitutes.
+  - `npm test` covers manifest/digest reproducibility, CLI install/update/drift/symlink safety, full-catalogue installation and restricted V8 module-boundary import checks (`sdk`, `sdk/db`, `sdk/api`, `sdk/fetch`, no Node globals), SQLite concurrency/CAS/idempotency tests, and adverse Stars payment/refund/usage tests using SDK-shaped substitutes.
   - Evidence coverage in the 44-block snapshot: `local` (`44/44` blocks) and `emulation` (`41/44` blocks).
   - Offline candidate validation (`node scripts/release-check.mjs`): verifies private tarball packing (`gramblocks-cli-0.1.0.tgz`), offline tarball install into an isolated `tgcloud` fixture, snapshot/website parity across `46` generated pages, relative subpath refs, and brand/font assets.
 - **Not yet verified (`live`)**:
@@ -62,7 +62,7 @@ GramBlocks is an independent, MIT-licensed source block registry and CLI for **T
 > - **Same-snapshot CLI & static catalogue:** The static web catalogue and CLI consume the exact same SHA-256-indexed `registry.json` snapshot.
 >
 > **Verification & current limits**
-> - `local` (44/44) and `emulation` (41/44) suites pass offline on Node (`107` tests across `30` suites), including SQLite concurrency tests and restricted V8 import-boundary checks.
+> - `local` (44/44) and `emulation` (41/44) coverage includes SQLite concurrency tests and restricted V8 import-boundary checks.
 > - **Important qualifier:** Live Telegram Serverless execution (`TGCLOUD_TOKEN` smoke check) and end-to-end live Stars payments/refunds have not yet been executed against a live Telegram bot (`live` tier: `0/44`). Treat `0.1.0` as locally verified source ready for staging/dedicated test-bot verification before taking live payments.
 >
 > MIT licensed. Independent open-source project, unaffiliated with Telegram.

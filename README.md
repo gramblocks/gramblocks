@@ -24,6 +24,7 @@ Pass `--json` to `list`, `view`, `add`, `update`, or `status` for automation. `l
 npm ci
 npm test
 npm run build
+npm run check:release
 npm run bench
 ```
 
@@ -32,6 +33,7 @@ Serve `dist/site/` on a static host to use the source explorer, dependency resol
 - [Block contract and contributing](docs/block-contract.md)
 - [Compose a Stars checkout](docs/stars-checkout.md)
 - [Verification and release](docs/verification.md)
+- [Disposable live Telegram verification](docs/live-verification.md)
 - [Market research and architecture decisions](docs/foundation.md)
 
 GramBlocks is unaffiliated with Telegram.

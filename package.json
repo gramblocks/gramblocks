@@ -25,7 +25,7 @@
     "bench": "npm run build:registry && node scripts/bench.mjs",
     "prepack": "npm run build:registry",
     "check:release": "npm run build && node scripts/release-check.mjs",
-    "prepare:live": "npm run --silent build:registry && node scripts/prepare-live.mjs",
+    "prepare:live": "node scripts/prepare-live.mjs",
     "test:live-smoke": "npm run build:registry && node scripts/live-smoke.mjs"
   }
 }

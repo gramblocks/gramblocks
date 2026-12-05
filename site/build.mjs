@@ -230,6 +230,7 @@ ${canonical}  <meta property="og:type" content="website">
   <meta property="og:description" content="${escapeHtml(description)}">
   <meta property="og:image" content="${escapeHtml(image)}">
   <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="${escapeHtml(image)}">
   <link rel="icon" type="image/svg+xml" href="${prefix}assets/brand/favicon.svg">
   <link rel="stylesheet" href="${prefix}assets/site.css">
   <script>document.documentElement.classList.add('js');</script>
@@ -452,7 +453,7 @@ function renderHomePage(snapshot, blockMap, dependentsMap, { siteBase = '', pack
     description:
       'Independent open-source registry of bot, Mini App, and payment source blocks for Telegram Serverless.',
     prefix: './',
-    pagePath: 'index.html',
+    pagePath: '',
     siteBase,
   })}
 <body>
@@ -872,7 +873,7 @@ function renderBlockPage(block, index, snapshot, blockMap, dependentsMap, { site
     title: `${block.name} (${block.id}) — GramBlocks`,
     description: block.description,
     prefix: '../../',
-    pagePath: `blocks/${block.id}/index.html`,
+    pagePath: `blocks/${block.id}/`,
     siteBase,
   })}
 <body>
@@ -1062,7 +1063,7 @@ function renderBlocksIndexPage(snapshot, { siteBase = '' } = {}) {
     title: 'Blocks Index — GramBlocks',
     description: 'Index of all source blocks in the GramBlocks registry snapshot.',
     prefix: '../',
-    pagePath: 'blocks/index.html',
+    pagePath: 'blocks/',
     siteBase,
   })}
 <body>

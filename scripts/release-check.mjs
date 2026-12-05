@@ -314,7 +314,8 @@ async function validateFixtureInstall({ fixtureDir, tarballPath, pkg, snapshot }
 }
 
 async function validateSiteConsistency({ rootDir, siteOutDir, snapshotPath, snapshotBytes, snapshot }) {
-  execText('node', [join(rootDir, 'site/build.mjs'), '--registry', snapshotPath, '--out', siteOutDir], {
+  const args = [join(rootDir, 'site/build.mjs'), '--registry', snapshotPath, '--out', siteOutDir]
+  execText(process.execPath, [...args, '--site-base='], {
     cwd: rootDir,
   })
 
@@ -384,6 +385,13 @@ async function validateSiteConsistency({ rootDir, siteOutDir, snapshotPath, snap
     const sourceJson = JSON.parse(await readFile(join(siteOutDir, `blocks/${block.id}/source.json`), 'utf8'))
     assert.deepEqual(sourceJson, block.files.map((f) => f.content), `source.json mismatch for ${block.id}`)
   }
+
+  const base = 'https://gramblocks.example/project'
+  execText(process.execPath, [...args, '--site-base', base], { cwd: rootDir })
+  const canonical = await readFile(join(siteOutDir, 'blocks', snapshot.blocks[0].id, 'index.html'), 'utf8')
+  assert.ok(canonical.includes(`<link rel="canonical" href="${base}/blocks/${snapshot.blocks[0].id}/">`))
+  assert.ok(canonical.includes(`<meta property="og:image" content="${base}/assets/brand/social-preview.png">`))
+  assert.ok(canonical.includes('href="../../assets/site.css"'), 'Canonical metadata must preserve relative navigation')
 
   return {
     pagesChecked: snapshot.blocks.length + 2,
