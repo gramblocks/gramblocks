@@ -1,19 +1,23 @@
 {
   "id": "outbound-json-client",
   "name": "Outbound JSON client",
-  "description": "Provider-neutral HTTPS JSON client enforcing owner-configured base URL, host/method/path allowlists, payload/response/timeout bounds, and injected transport.",
+  "description": "Provider-neutral HTTPS JSON client enforcing owner-configured base URL, host/method/path allowlists, request and response size bounds, and injected transport.",
   "category": "operations",
   "version": "0.1.0",
   "dependencies": [],
   "integration": [
     "Copy tgcloud/lib/gramblocks/outbound-json-client.js into the project.",
     "Configure an owner-trusted client with explicit allowlists and an injected fetch-compatible transport (no global fetch or hardcoded provider URL assumed): const client = createOutboundJsonClient({ baseUrl: 'https://api.example.com', allowedHosts: ['api.example.com'], allowedPathPrefixes: ['/v1/'], allowedMethods: ['POST'], fetchInjected: (url, init) => fetch(url, init), headers: { Authorization: `Bearer ${apiKey}` } });",
-    "Call const res = await client.request({ method: 'POST', path: '/v1/responses', body: { input } }); and branch on res.ok / res.retryable without logging request headers."
+    "Call const res = await client.request({ method: 'POST', path: '/v1/responses', body: { input } }); and branch on res.ok / res.retryable without logging request headers.",
+    "Import fetch from sdk on Telegram Serverless. Keep the endpoint and credentials in trusted configuration and use an origin that does not redirect. The SDK does not expose redirect or abort controls; timeoutMs only applies when the host exposes timers. Use transport-enforced controls when redirect prevention is required."
   ],
   "sources": [
     "https://core.telegram.org/bots/serverless",
     "https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html",
     "https://fetch.spec.whatwg.org/"
   ],
-  "verification": ["local", "emulation"]
+  "verification": [
+    "local",
+    "emulation"
+  ]
 }

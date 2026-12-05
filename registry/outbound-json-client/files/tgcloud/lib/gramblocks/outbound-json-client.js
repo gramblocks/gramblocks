@@ -357,6 +357,10 @@ export function createOutboundJsonClient(config) {
         };
       }
 
+      if (response.redirected === true || (response.url && response.url !== targetUrl)) {
+        return { ok: false, status: response.status, retryable: false, retryAfterSec: null, reason: "unexpected_response_url" };
+      }
+
       const contentLengthHeader = readHeader(response.headers, "content-length");
       if (contentLengthHeader != null) {
         const declared = Number(contentLengthHeader);
@@ -572,6 +576,18 @@ async function readBoundedText(response, maxBytes) {
     } finally {
       reader.cancel?.().catch(() => {});
     }
+  }
+
+  if (typeof response.body?.[Symbol.asyncIterator] === "function") {
+    const decoder = new TextDecoder();
+    let bytes = 0;
+    let text = "";
+    for await (const chunk of response.body) {
+      bytes += typeof chunk === "string" ? utf8ByteLength(chunk) : chunk.byteLength;
+      if (bytes > maxBytes) throw new Error("response_too_large");
+      text += typeof chunk === "string" ? chunk : decoder.decode(chunk, { stream: true });
+    }
+    return text + decoder.decode();
   }
 
   if (typeof response.text === "function") {

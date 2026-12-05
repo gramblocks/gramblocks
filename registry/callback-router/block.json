@@ -3,12 +3,12 @@
   "name": "Callback router",
   "description": "Route Telegram callback_query updates by compact UTF-8 callback_data with optional actor and chat binding checks.",
   "category": "bot",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "dependencies": [],
   "integration": [
     "Copy tgcloud/lib/gramblocks/callback-router.js into the project.",
     "In handlers/callback_query.js: import { createCallbackRouter } from '../lib/gramblocks/callback-router.js'; create with apiInjected: (method, params) => api[method](params); register routes; export default (query) => router.handle(query).",
-    "When building InlineKeyboardButton rows, call router.encode(route, payload, { userId, chatId }) and use the returned data field (1..64 UTF-8 bytes)."
+    "Build callback_data with encodeCallbackData(route, payload). For restricted actions, set a trusted route binding or use resolveBinding to look up a short opaque token in persistent storage. Return null if the token is missing or expired. Enforce current resource permissions in the handler."
   ],
   "sources": [
     "https://core.telegram.org/bots/api#inlinekeyboardbutton",
@@ -16,5 +16,8 @@
     "https://grammy.dev/plugins/router",
     "https://core.telegram.org/bots/serverless"
   ],
-  "verification": ["local", "emulation"]
+  "verification": [
+    "local",
+    "emulation"
+  ]
 }

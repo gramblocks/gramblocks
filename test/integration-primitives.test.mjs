@@ -15,7 +15,7 @@ import { before, beforeEach, describe, it } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { createSdkStyleDb } from "./helpers/data-sqlite.mjs";
-import { sha256 } from "../lib/cli/hash.js";
+import { sha256 } from "../lib/registry.js";
 import { validateSnapshot } from "../lib/cli/registry.js";
 import { buildDependencyPlan } from "../lib/cli/plan.js";
 

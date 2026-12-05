@@ -105,7 +105,6 @@ const ALL_TABLES = [
   subscriptionsSchema.gbStarsSubscriptions,
   refundsSchema.gbStarsRefunds,
   channelSchema.gbStarsChannelLinks,
-  usageSchema.gbStarsCreditAccounts,
   usageSchema.gbStarsCreditEntries,
 ];
 
@@ -194,7 +193,7 @@ test('contract: 8 payment blocks satisfy docs/block-contract.md, unique ownershi
         `${rel} must not require crypto in sandbox`,
       );
       if (rel.endsWith('_schema.js')) {
-        assert.match(content, /table\(['"]gb_[a-z0-9_]+['"]/);
+        assert.match(content, /table\(\s*['"]gb_[a-z0-9_]+['"]/);
       }
       if (rel.startsWith('tgcloud/endpoints/')) {
         assert.match(path.basename(rel), /^gramblocks_[a-z0-9_]+\.js$/);
@@ -941,11 +940,11 @@ test('stars-usage-metering: settled-only top-ups, atomic conditional debits, con
     now,
   });
 
-  // Simulate partial write failure during top-up account upsert, then recover cleanly!
-  let failAccountUpsert = true;
+  // Fail the credit write and repair from the durable settlement.
+  let failTopup = true;
   duck.setWriteHook((sqlText) => {
-    if (failAccountUpsert && sqlText.includes('INSERT INTO "gb_stars_credit_accounts"')) {
-      failAccountUpsert = false;
+    if (failTopup && sqlText.includes('INSERT INTO gb_stars_credit_entries')) {
+      failTopup = false;
       throw new Error('Transient DB write failure');
     }
   });

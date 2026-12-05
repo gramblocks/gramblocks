@@ -52,7 +52,11 @@ export function text(name) {
   return createColumnBuilder(name, 'TEXT');
 }
 
-export function table(tableName, shape) {
+export function index(name) {
+  return { name, columns: [], unique: false, on(...columns) { this.columns = columns; return this; } };
+}
+
+export function table(tableName, shape, getIndexes) {
   const columns = [];
   const keyToCol = new Map();
   const colNameToKey = new Map();
@@ -73,6 +77,7 @@ export function table(tableName, shape) {
     columns,
     keyToCol,
     colNameToKey,
+    indexes: Object.values(getIndexes?.(tableObj) ?? {}),
   };
 
   return tableObj;
@@ -295,6 +300,7 @@ export function compileRawSdkQuery(query, params) {
 
 export function createSqliteDuckDb(sqliteDb = new DatabaseSync(':memory:')) {
   let writeHook = null;
+  let afterWriteHook = null;
 
   function checkWriteHook(sqlText, params) {
     if (typeof writeHook === 'function') {
@@ -304,7 +310,7 @@ export function createSqliteDuckDb(sqliteDb = new DatabaseSync(':memory:')) {
 
   function executeRaw(query, params, mode) {
     const compiled = compileRawSdkQuery(query, params);
-    checkWriteHook(compiled.text, compiled.params);
+    if (mode === 'run') checkWriteHook(compiled.text, compiled.params);
     const stmt = sqliteDb.prepare(compiled.text);
     const bind = compiled.params;
 
@@ -317,8 +323,9 @@ export function createSqliteDuckDb(sqliteDb = new DatabaseSync(':memory:')) {
     }
 
     // run — match platform { rows, rowsAffected, lastInsertRowid }
-    if (/\breturning\b/i.test(compiled.text)) {
+    if (stmt.columns().length) {
       const rows = stmt.all(...bind).map((r) => ({ ...r }));
+      afterWriteHook?.(compiled.text, bind);
       return {
         rowsAffected: rows.length,
         lastInsertRowid: Number(rows[0]?.rowid ?? rows[0]?.id ?? 0),
@@ -326,6 +333,7 @@ export function createSqliteDuckDb(sqliteDb = new DatabaseSync(':memory:')) {
       };
     }
     const info = stmt.run(...bind);
+    afterWriteHook?.(compiled.text, bind);
     return {
       rowsAffected: Number(info.changes ?? 0),
       lastInsertRowid: Number(info.lastInsertRowid ?? 0),
@@ -567,10 +575,18 @@ export function createSqliteDuckDb(sqliteDb = new DatabaseSync(':memory:')) {
     ensureTables(tables) {
       for (const t of tables) {
         sqliteDb.exec(buildCreateTableSql(t));
+        const { tableName, indexes } = getTableMeta(t);
+        for (const idx of indexes) {
+          const columns = idx.columns.map((column) => quoteIdent(getColumnMeta(column).name));
+          sqliteDb.exec(`CREATE INDEX IF NOT EXISTS ${quoteIdent(idx.name)} ON ${quoteIdent(tableName)} (${columns.join(', ')})`);
+        }
       }
     },
     setWriteHook(fn) {
       writeHook = fn;
+    },
+    setAfterWriteHook(fn) {
+      afterWriteHook = fn;
     },
   };
 }
@@ -766,7 +782,7 @@ export function registerSdkDuckModuleHooks(getContext) {
           shortCircuit: true,
           source: `
             export {
-              table, integer, text, sql,
+              table, integer, text, sql, index,
               eq, ne, lt, lte, gt, gte,
               isNull, isNotNull, inArray, and, or, desc, asc
             } from ${JSON.stringify(selfUrl)};

@@ -2,13 +2,16 @@
 import {
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync
 } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { indexSnapshot } from '../lib/registry.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, '..');
@@ -54,7 +57,7 @@ function parseCliArgs(argv) {
       outDir = resolve(arg.slice('--out='.length));
     }
   }
-  return { registryPath, outDir };
+  return { registryPath: resolve(registryPath), outDir: resolve(outDir) };
 }
 
 function escapeHtml(value) {
@@ -228,13 +231,11 @@ function renderFooter({ prefix }) {
 
 function renderHomePage(snapshot, blockMap, dependentsMap) {
   const blocks = snapshot.blocks || [];
-  const totalFiles = blocks.reduce((acc, b) => acc + (b.files ? b.files.length : 0), 0);
   const categoryCounts = new Map();
   for (const cat of CATEGORY_ORDER) categoryCounts.set(cat, 0);
   for (const b of blocks) {
     categoryCounts.set(b.category, (categoryCounts.get(b.category) || 0) + 1);
   }
-  const activeCategories = [...categoryCounts.values()].filter((n) => n > 0).length;
 
   const paymentBlocks = blocks.filter((b) => b.category === 'payments');
   const featuredBlock =
@@ -249,7 +250,7 @@ function renderHomePage(snapshot, blockMap, dependentsMap) {
     featuredBlock;
 
   const defaultFile = featuredBlock?.files?.[0] || null;
-  const defaultExplorerCmd = featuredBlock ? `npx gramblocks add ${featuredBlock.id}` : 'npx gramblocks list';
+  const defaultExplorerCmd = featuredBlock ? `npx --no -- gramblocks add ${featuredBlock.id}` : 'npx --no -- gramblocks list';
 
   const resolverPlan = resolverDefault ? resolveDependencyClosure(resolverDefault.id, blockMap) : [];
   const resolverFiles = [];
@@ -308,7 +309,7 @@ function renderHomePage(snapshot, blockMap, dependentsMap) {
         fileSummary
       ].join(' ');
       const blockHref = `./blocks/${encodeURIComponent(block.id)}/index.html`;
-      const cmd = `npx gramblocks add ${block.id}`;
+      const cmd = `npx --no -- gramblocks add ${block.id}`;
       const rowCls = block.category === 'payments' ? 'block-row is-payments' : 'block-row';
       const depLinks = deps.length
         ? deps
@@ -402,24 +403,15 @@ function renderHomePage(snapshot, blockMap, dependentsMap) {
             <a class="text-link" href="./registry.json">Machine snapshot (registry.json)</a>
           </div>
         </div>
-        <dl class="snapshot-dl" aria-label="Snapshot summary">
-          <div>
-            <dt>Blocks</dt>
-            <dd>${blocks.length}</dd>
+        ${blockMap.has('callback-router') ? `<form class="callback-demo" id="callback-demo" data-ui>
+          <h2>Try a callback</h2>
+          <label for="callback-payload">Button payload</label>
+          <div class="callback-demo-row">
+            <input id="callback-payload" type="text" value="profile" maxlength="128" spellcheck="false">
+            <button class="btn btn-dark" type="submit">Encode</button>
           </div>
-          <div>
-            <dt>Files</dt>
-            <dd>${totalFiles}</dd>
-          </div>
-          <div>
-            <dt>Categories</dt>
-            <dd>${activeCategories}</dd>
-          </div>
-          <div>
-            <dt>Schema</dt>
-            <dd>v${escapeHtml(snapshot.schemaVersion)}</dd>
-          </div>
-        </dl>
+          <output id="callback-output" for="callback-payload">gb:open:profile · 15 / 64 bytes</output>
+        </form>` : ''}
       </section>
 
       <!-- Operational Live Source & Manifest Explorer -->
@@ -592,8 +584,8 @@ function renderHomePage(snapshot, blockMap, dependentsMap) {
         <div class="ui-foot">
           <span class="dark-muted" style="font-size: var(--step-small);">Computed directly from snapshot dependencies and file digests.</span>
           <div class="ui-cmd">
-            <code id="resolver-cmd">${escapeHtml(resolverDefault ? `npx gramblocks add ${resolverDefault.id}` : 'npx gramblocks list')}</code>
-            <button type="button" id="resolver-copy" class="btn-copy" data-copy="${escapeHtml(resolverDefault ? `npx gramblocks add ${resolverDefault.id}` : 'npx gramblocks list')}">Copy plan command</button>
+            <code id="resolver-cmd">${escapeHtml(resolverDefault ? `npx --no -- gramblocks add ${resolverDefault.id}` : 'npx --no -- gramblocks list')}</code>
+            <button type="button" id="resolver-copy" class="btn-copy" data-copy="${escapeHtml(resolverDefault ? `npx --no -- gramblocks add ${resolverDefault.id}` : 'npx --no -- gramblocks list')}">Copy plan command</button>
           </div>
         </div>
       </section>
@@ -613,7 +605,7 @@ function renderHomePage(snapshot, blockMap, dependentsMap) {
           <li>
             <strong>Install a block and its dependencies</strong>
             <div class="cmd-box-light" style="margin-top: 8px;">
-              <code id="step-add-cmd">npx gramblocks add ${escapeHtml(featuredBlock ? featuredBlock.id : 'example-block')}</code>
+              <code id="step-add-cmd">npx --no -- gramblocks add ${escapeHtml(featuredBlock ? featuredBlock.id : 'example-block')}</code>
               <button type="button" class="btn-copy btn-copy-light" data-copy-target="step-add-cmd">Copy</button>
             </div>
           </li>
@@ -710,7 +702,16 @@ function renderHomePage(snapshot, blockMap, dependentsMap) {
     ${renderFooter({ prefix: './' })}
   </div>
 
-  <script id="registry-snapshot" type="application/json">${safeJsonForScript(snapshot)}</script>
+  <script id="registry-snapshot" type="application/json">${safeJsonForScript({
+    schemaVersion: snapshot.schemaVersion,
+    blocks: snapshot.blocks.map(({ id, version, dependencies, files }) => ({
+      id, version, dependencies: [...dependencies].sort(), files: files.map((file) => ({
+        path: file.path, sha256: file.sha256, bytes: utf8Bytes(file.content),
+        schemas: extractSchemaSymbols([file]).map(({ symbol }) => symbol),
+        ...(id === featuredBlock?.id ? { content: file.content } : {}),
+      })),
+    })),
+  })}</script>
   <script src="./assets/site.js" defer></script>
 </body>
 </html>
@@ -727,7 +728,7 @@ function renderBlockPage(block, index, snapshot, blockMap, dependentsMap) {
   const dependents = dependentsMap.get(block.id) || [];
   const closure = resolveDependencyClosure(block.id, blockMap);
   const schemas = extractSchemaSymbols(files);
-  const installCmd = `npx gramblocks add ${block.id}`;
+  const installCmd = `npx --no -- gramblocks add ${block.id}`;
 
   const filesTableRows = files
     .map((f, idx) => {
@@ -999,13 +1000,8 @@ function main() {
     process.exit(1);
   }
 
-  if (!snapshot || typeof snapshot !== 'object' || !Array.isArray(snapshot.blocks)) {
-    console.error(`Invalid snapshot format in ${registryPath}: expected { schemaVersion, blocks: [] }`);
-    process.exit(1);
-  }
-
+  const blockMap = indexSnapshot(snapshot);
   const blocks = snapshot.blocks;
-  const blockMap = new Map(blocks.map((b) => [b.id, b]));
   const dependentsMap = new Map(blocks.map((b) => [b.id, []]));
   for (const b of blocks) {
     for (const dep of b.dependencies || []) {
@@ -1015,8 +1011,23 @@ function main() {
     }
   }
 
-  rmSync(outDir, { recursive: true, force: true });
+  // A custom output path may point at existing work. Only rebuild directories we own.
+  const marker = resolve(outDir, '.gramblocks-site');
+  if (existsSync(outDir)) {
+    if (!lstatSync(outDir).isDirectory()) throw new Error('Site output must be a real directory.');
+    const entries = readdirSync(outDir);
+    const oldBuild = outDir === resolve(REPO_ROOT, 'dist/site') &&
+      entries.every((name) => ['index.html', 'registry.json', 'blocks', 'assets'].includes(name)) &&
+      existsSync(resolve(outDir, 'assets/site.js'));
+    if (entries.length && !existsSync(marker) && !oldBuild) {
+      throw new Error(`Site output contains existing files: ${outDir}. Choose a new or empty directory.`);
+    }
+    for (const name of ['index.html', 'registry.json', 'blocks', 'assets']) {
+      rmSync(resolve(outDir, name), { recursive: true, force: true });
+    }
+  }
   mkdirSync(outDir, { recursive: true });
+  writeFileSync(marker, 'GramBlocks generated site output\n');
   mkdirSync(resolve(outDir, 'assets'), { recursive: true });
   mkdirSync(resolve(outDir, 'blocks'), { recursive: true });
 
@@ -1027,6 +1038,9 @@ function main() {
   cpSync(resolve(HERE, 'assets'), resolve(outDir, 'assets'), { recursive: true });
   cpSync(resolve(HERE, 'src/site.css'), resolve(outDir, 'assets/site.css'));
   cpSync(resolve(HERE, 'src/site.js'), resolve(outDir, 'assets/site.js'));
+  const callbackSource = blockMap.get('callback-router')?.files.find(({ path }) =>
+    path === 'tgcloud/lib/gramblocks/callback-router.js');
+  if (callbackSource) writeFileSync(resolve(outDir, 'assets/callback-router.js'), callbackSource.content, 'utf8');
 
   // Build homepage & blocks index
   writeFileSync(resolve(outDir, 'index.html'), renderHomePage(snapshot, blockMap, dependentsMap), 'utf8');
@@ -1036,6 +1050,7 @@ function main() {
   blocks.forEach((block, idx) => {
     const dir = resolve(outDir, 'blocks', block.id);
     mkdirSync(dir, { recursive: true });
+    writeFileSync(resolve(dir, 'source.json'), JSON.stringify(block.files.map(({ content }) => content)));
     writeFileSync(
       resolve(dir, 'index.html'),
       renderBlockPage(block, idx, snapshot, blockMap, dependentsMap),

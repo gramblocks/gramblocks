@@ -6,7 +6,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { run } from "../lib/cli/index.js";
-import { sha256 } from "../lib/cli/hash.js";
+import { sha256 } from "../lib/registry.js";
 import { buildDependencyPlan } from "../lib/cli/plan.js";
 import { validateSnapshot } from "../lib/cli/registry.js";
 
@@ -77,7 +77,7 @@ function fixtureRegistry() {
         version: "1.0.0",
         dependencies: [],
         integration: ["Import leaf"],
-        sources: [],
+        sources: ["https://example.test/leaf"],
         verification: ["local"],
         files: [leaf],
       },

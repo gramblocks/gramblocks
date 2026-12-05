@@ -140,6 +140,28 @@
     revealEls.forEach((el) => el.classList.add('is-in'));
   }
 
+  const callbackDemo = document.getElementById('callback-demo');
+  if (callbackDemo && window.location.protocol !== 'file:') {
+    const payload = document.getElementById('callback-payload');
+    const output = document.getElementById('callback-output');
+    let request = 0;
+    callbackDemo.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const current = ++request;
+      try {
+        const { encodeCallbackData, utf8ByteLength } = await import('./callback-router.js');
+        if (current !== request) return;
+        const encoded = encodeCallbackData('open', payload.value);
+        output.textContent = `${encoded} · ${utf8ByteLength(encoded)} / 64 bytes`;
+      } catch (error) {
+        if (current === request) output.textContent = error.message;
+      }
+    });
+  } else if (callbackDemo) {
+    callbackDemo.querySelector('button').disabled = true;
+    callbackDemo.querySelector('input').readOnly = true;
+  }
+
   // Snapshot data for progressive-enhancement Explorer, Search/Filter, and Resolver
   const snapEl = document.getElementById('registry-snapshot');
   if (!snapEl) return;
@@ -176,8 +198,9 @@
 
   let activeBlockId = explorerSelect ? explorerSelect.value : blocks[0]?.id || '';
   let activeFileIdx = 0;
+  const pendingSources = new Map();
 
-  function renderExplorer(blockId, fileIdx = 0) {
+  function renderExplorer(blockId, fileIdx = 0, focusTab = false) {
     const block = blockMap.get(blockId);
     if (!block || !explorerRoot) return;
     activeBlockId = block.id;
@@ -197,21 +220,28 @@
         btn.className = 'ui-tab';
         btn.setAttribute('role', 'tab');
         btn.setAttribute('aria-selected', idx === activeFileIdx ? 'true' : 'false');
-        btn.textContent = f.path.split('/').slice(-1)[0];
+        btn.tabIndex = idx === activeFileIdx ? 0 : -1;
+        btn.textContent = f.path.split('/').at(-1);
         btn.title = f.path;
-        btn.addEventListener('click', () => renderExplorer(block.id, idx));
+        btn.addEventListener('click', () => renderExplorer(block.id, idx, true));
+        btn.addEventListener('keydown', (event) => {
+          const tabs = { ArrowLeft: (idx + files.length - 1) % files.length,
+            ArrowRight: (idx + 1) % files.length, Home: 0, End: files.length - 1 };
+          if (!(event.key in tabs)) return;
+          event.preventDefault();
+          renderExplorer(block.id, tabs[event.key], true);
+        });
         explorerTabs.appendChild(btn);
       });
+      if (focusTab) explorerTabs.children[activeFileIdx]?.focus();
     }
 
     if (file) {
       if (explorerPath) explorerPath.textContent = file.path;
       if (explorerHash) {
-        const bytes = new TextEncoder().encode(file.content).length;
-        explorerHash.textContent = `sha256:${file.sha256.slice(0, 12)} · ${bytes} B`;
+        explorerHash.textContent = `sha256:${file.sha256.slice(0, 12)} · ${file.bytes} B`;
       }
-      if (explorerCode) explorerCode.textContent = formatCodeLines(file.content);
-      if (explorerCopyFile) explorerCopyFile.setAttribute('data-copy', file.content);
+      showSource(block, file, activeFileIdx);
     } else {
       if (explorerPath) explorerPath.textContent = 'No source files in snapshot';
       if (explorerHash) explorerHash.textContent = '';
@@ -219,7 +249,7 @@
       if (explorerCopyFile) explorerCopyFile.setAttribute('data-copy', '');
     }
 
-    const cmd = `npx gramblocks add ${block.id}`;
+    const cmd = `npx --no -- gramblocks add ${block.id}`;
     if (explorerCmd) explorerCmd.textContent = cmd;
     if (explorerCopyCmd) explorerCopyCmd.setAttribute('data-copy', cmd);
 
@@ -233,6 +263,38 @@
     if (explorerDocsLink) {
       explorerDocsLink.setAttribute('href', `./blocks/${encodeURIComponent(block.id)}/index.html`);
     }
+  }
+
+  function showSource(block, file, index) {
+    const update = (content, message = '') => {
+      if (activeBlockId !== block.id || activeFileIdx !== index) return;
+      if (explorerCode) explorerCode.textContent = content == null ? message : formatCodeLines(content);
+      if (explorerCopyFile) {
+        explorerCopyFile.disabled = content == null;
+        explorerCopyFile.setAttribute('data-copy', content ?? '');
+      }
+    };
+    if (typeof file.content === 'string') {
+      update(file.content);
+      return;
+    }
+    if (window.location.protocol === 'file:') {
+      update(null, 'Open block docs to read the source.');
+      return;
+    }
+    update(null, 'Loading source…');
+    let pending = pendingSources.get(block.id);
+    if (!pending) {
+      pending = fetch(`./blocks/${encodeURIComponent(block.id)}/source.json`).then(async (response) => {
+        if (!response.ok) throw new Error('Source download failed');
+        const contents = await response.json();
+        if (!Array.isArray(contents) || contents.length !== block.files.length ||
+          contents.some((content) => typeof content !== 'string')) throw new Error('Invalid source data');
+        block.files.forEach((entry, idx) => { entry.content = contents[idx]; });
+      }).finally(() => pendingSources.delete(block.id));
+      pendingSources.set(block.id, pending);
+    }
+    pending.then(() => update(file.content), () => update(null, 'Source could not load. Open block docs to read it.'));
   }
 
   if (explorerSelect) {
@@ -385,11 +447,6 @@
     return ordered;
   }
 
-  function extractSchemas(content) {
-    const matches = [...String(content || '').matchAll(/export\s+const\s+(gb[A-Za-z0-9_]*)\b/g)];
-    return matches.map((m) => m[1]);
-  }
-
   function renderResolver(rootId) {
     if (!resolverSteps || !resolverFiles || !blockMap.has(rootId)) return;
     const plan = resolveClosure(rootId);
@@ -419,7 +476,7 @@
 
       for (const f of b.files || []) {
         files.push({ owner: b.id, path: f.path, sha256: f.sha256 });
-        for (const sym of extractSchemas(f.content)) {
+        for (const sym of f.schemas) {
           schemas.push({ owner: b.id, symbol: sym });
         }
       }
@@ -444,7 +501,7 @@
         : 'Schema exports: none required for this install plan.';
     }
 
-    const cmd = `npx gramblocks add ${rootId}`;
+    const cmd = `npx --no -- gramblocks add ${rootId}`;
     if (resolverCmd) resolverCmd.textContent = cmd;
     if (resolverCopy) resolverCopy.setAttribute('data-copy', cmd);
   }

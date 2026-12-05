@@ -436,29 +436,9 @@ img {
   align-items: center;
 }
 
-.snapshot-dl {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-  padding-top: 16px;
-}
 
-.snapshot-dl div {
-  background: var(--bg);
-  padding: 10px 12px;
-}
 
-.snapshot-dl dt {
-  font-size: var(--step-small);
-  color: var(--muted);
-}
 
-.snapshot-dl dd {
-  font-size: var(--step-lead);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  margin-top: 2px;
-}
 
 /* Operational [data-ui] Source Explorer & Resolver */
 [data-ui] {
@@ -1341,9 +1321,6 @@ select.tier-select {
     padding: 36px 18px;
   }
 
-  .snapshot-dl {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 
   .block-meta-dl {
     grid-template-columns: 1fr !important;
@@ -1382,3 +1359,19 @@ select.tier-select {
     grid-template-columns: 1fr;
   }
 }
+
+.callback-demo {
+  display: grid;
+  gap: 8px;
+  padding: 18px;
+  margin-top: 24px;
+  background: var(--bg);
+  min-width: 0;
+}
+.callback-demo h2 { font-size: var(--step-lead); margin: 0 0 4px; }
+.callback-demo label { font-size: var(--step-small); }
+.callback-demo-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.callback-demo-row input { min-width: 0; padding: 8px 10px; font: inherit; color: var(--ink); }
+.callback-demo output { font-family: ui-monospace, monospace; font-size: var(--step-small); overflow-wrap: anywhere; }
+
+.block-row-files code { overflow-wrap: anywhere; }

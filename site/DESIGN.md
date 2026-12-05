@@ -35,18 +35,14 @@
 
 - **Build (`site/build.mjs`)**: Zero-dependency Node ESM script reading `dist/registry.json` (or `--registry <path>` / `GRAMBLOCKS_REGISTRY`) and emitting `dist/site/` with:
   - `registry.json`: byte-for-byte identical copy of the input snapshot.
-  - `index.html`: full static catalog, opening Source Explorer, Payments highlight, Local Pack Install guide, Dependency & File Ownership Resolver, Verification tiers, and Brand specimens.
-  - `blocks/<id>/index.html` & `blocks/index.html`: per-block documentation, ordered dependency closure, reverse dependents, integration steps, reference links, SHA-256 file inventory table, and complete rendered source files.
+  - `index.html`: static catalogue, source explorer, dependency plan, installation guide, and a callback payload demo that runs the actual block.
+  - `blocks/<id>/index.html` & `blocks/index.html`: per-block documentation, ordered dependency closure, reverse dependents, integration steps, reference links, SHA-256 file inventory table, complete rendered source files, and a per-block source response for the explorer.
 - **Subpath hosting**: All links and CSS asset references (`./assets/...`, `../../assets/...`, `./blocks/<id>/index.html`) are strictly relative so the static site works at root, under any URL subpath (e.g. `/gramblocks/`), or over `file://`.
 - **Progressive enhancement (`site/src/site.js`)**:
   - Works with JavaScript disabled (all catalog blocks, default explorer source, default dependency plan, and full per-block source pages are rendered in static HTML).
-  - With JavaScript enabled: live Source Explorer switching across blocks/files, instant search/category/verification filtering with URL query sync, topological dependency closure & file ownership resolver computed directly from the embedded snapshot, mobile `Menu` toggle with `Escape` support, and clipboard copy with `navigator.clipboard` → `textarea` `execCommand('copy')` → visible text-selection fallback and `aria-live="polite"` announcements.
+  - With JavaScript enabled: Source Explorer switching across blocks/files with lazy per-block source, instant search/category/verification filtering with URL query sync, topological dependency closure & file ownership resolver computed from the embedded snapshot metadata, mobile `Menu` toggle with `Escape` support, and clipboard copy with `navigator.clipboard` → `textarea` `execCommand('copy')` → visible text-selection fallback and `aria-live="polite"` announcements.
 - **Install guidance**: Explicitly documents local `.tgz` tarball packing (`npm pack`) and workspace CLI execution without implying publication on the public npm registry.
 
 ## Verification
 
-- Static lint (`taste-skill/scripts/lint.mjs`): `0 FAIL, 0 WARN`.
-- Headless Chrome render & metrics (`taste-skill/scripts/inspect.mjs` at `1440px`, `768px`, `390px`, allowing `no-footage` because decorative video/photos are omitted by brief):
-  - Homepage (`dist/site/index.html`): `0 FAIL, 0 WARN`.
-  - Block docs page (`dist/site/blocks/stars-invoice/index.html`): `0 FAIL`.
-- Functional browser suite (`verify-site.mjs` against a local `/sub/gramblocks/` subpath HTTP server): verified Hanken Grotesk load, identical `/registry.json`, search/filter/reset/URL sync, explorer block and tab switching, 4-block topological dependency closure, `execCommand` and selection copy fallbacks, mobile menu toggle, zero horizontal overflow, and zero console errors.
+The current catalogue was checked in headless Chrome at 1440, 768, and 390 pixels. The real subpath build was exercised for lazy source loading, keyboard tab selection, search, dependency closure, matching registry bytes, mobile navigation, and UTF-8 bounds in the callback demo. The inventory and source panels intentionally repeat their rows for scanability.

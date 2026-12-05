@@ -25,5 +25,5 @@ export const gbStarsCreditEntries = table(
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
   },
-  (t) => [index('idx_gb_stars_credit_entries_user_id').on(t.telegramUserId, t.id)],
+  (t) => ({ userEntries: index('idx_gb_stars_credit_entries_user_id').on(t.telegramUserId, t.id) }),
 );

@@ -61,22 +61,8 @@ const { createStorageQueue } = await import(
     "mini-app-storage-queue.js",
   )
 );
-const {
-  createTonConnectBridge,
-  sessionFromAccount,
-  isLikelyTonAddress,
-} = await import(
+const { createTonConnectBridge } = await import(
   reg("mini-app-ton-connect", "files", "gramblocks-web", "mini-app-ton-connect.js")
-);
-const { assertDistinctIdentities, bindWalletAccount } = await import(
-  reg(
-    "mini-app-ton-connect",
-    "files",
-    "tgcloud",
-    "lib",
-    "gramblocks",
-    "mini-app-ton-connect.js",
-  )
 );
 
 /** Fake EndpointError matching sdk shape for local tests. */
@@ -490,81 +476,31 @@ describe("mini-app-storage-queue", () => {
 });
 
 describe("mini-app-ton-connect", () => {
-  it("keeps wallet session distinct from Telegram user id", async () => {
-    const friendly = `EQ${"A".repeat(46)}`;
-    assert.equal(isLikelyTonAddress(friendly), true);
-    assert.equal(isLikelyTonAddress("not-an-address"), false);
-
-    let account = null;
-    /** @type {Set<Function>} */
-    const statusListeners = new Set();
-    const connector = {
-      get account() {
-        return account;
-      },
-      async connect() {
-        account = { address: friendly, chain: "-239" };
-        for (const listener of statusListeners) listener(account);
-        return account;
-      },
-      async disconnect() {
-        account = null;
-        for (const listener of statusListeners) listener(null);
-      },
-      onStatusChange(listener) {
-        statusListeners.add(listener);
-        return () => statusListeners.delete(listener);
-      },
+  it("follows real Wallet.account notifications and gates the configured network", async () => {
+    const address = `0:${"a".repeat(64)}`;
+    let listener;
+    let opened = 0;
+    const tonConnectUI = {
+      account: null,
+      async openModal() { opened += 1; },
+      async disconnect() { this.account = null; listener(null); },
+      onStatusChange(callback) { listener = callback; return () => { listener = null; }; },
     };
-
-    const bridge = createTonConnectBridge({
-      connector,
-      telegramUserId: 1001,
-    });
-    assert.equal(bridge.getSession().connected, false);
-
+    const bridge = createTonConnectBridge({ tonConnectUI });
     const sessions = [];
     const stop = bridge.subscribe((session) => sessions.push(session));
-    const connected = await bridge.connect();
-    assert.equal(connected.telegramUserId, 1001);
-    assert.equal(connected.walletAddress, friendly);
-    assert.equal(connected.network, "-239");
-    assert.notEqual(String(connected.telegramUserId), connected.walletAddress);
-
-    const unbound = await bridge.disconnect();
-    assert.equal(unbound.connected, false);
+    assert.equal(bridge.getSession().state, "disconnected");
+    await bridge.openConnect();
+    assert.equal(opened, 1);
+    tonConnectUI.account = { address, chain: "-3" };
+    listener({ account: tonConnectUI.account });
+    assert.deepEqual(sessions.at(-1), { state: "wrong-network", address: null, chain: "-3" });
+    tonConnectUI.account = { address, chain: "-239" };
+    listener({ account: tonConnectUI.account });
+    assert.deepEqual(sessions.at(-1), { state: "connected", address, chain: "-239" });
+    await bridge.disconnect();
+    assert.equal(sessions.at(-1).state, "disconnected");
     stop();
-
-    assert.throws(
-      () =>
-        assertDistinctIdentities({
-          telegramUserId: 1001,
-          walletAddress: "nope",
-          EndpointError: FakeEndpointError,
-        }),
-      (err) => err.parameters.code === "INVALID_WALLET",
-    );
-
-    const bound = bindWalletAccount({
-      actorId: 1001,
-      input: { walletAddress: friendly, chain: "-239", telegramUserId: 1001 },
-      EndpointError: FakeEndpointError,
-    });
-    assert.equal(bound.telegramUserId, 1001);
-    assert.equal(bound.network, "-239");
-
-    assert.throws(
-      () =>
-        bindWalletAccount({
-          actorId: 1001,
-          input: { walletAddress: friendly, telegramUserId: 2002 },
-          EndpointError: FakeEndpointError,
-        }),
-      (err) => err.parameters.code === "USER_CLAIM_REJECTED",
-    );
-
-    const snap = sessionFromAccount(5, { address: friendly, chain: "-3" });
-    assert.equal(snap.telegramUserId, 5);
-    assert.equal(snap.chain, "-3");
+    assert.equal(listener, null);
   });
 });

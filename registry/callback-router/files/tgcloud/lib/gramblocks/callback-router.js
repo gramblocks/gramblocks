@@ -19,7 +19,8 @@ const MIN_CALLBACK_BYTES = 1;
  * @typedef {object} RouteRegistration
  * @property {string} name Route name (ASCII token).
  * @property {(ctx: CallbackRouteContext) => Promise<unknown> | unknown} handler
- * @property {CallbackBinding} [binding] Default binding applied at encode time.
+ * @property {CallbackBinding} [binding] Trusted actor or chat restriction for the entire route.
+ * @property {(ctx: { payload: string, query: object }) => Promise<CallbackBinding|null> | CallbackBinding | null} [resolveBinding] Resolve a trusted binding from persistent application state; null denies access.
  */
 
 /**
@@ -132,7 +133,7 @@ export function isCommandForBot(text, botUsername) {
   if (typeof text !== "string" || !botUsername) {
     return false;
   }
-  const match = text.match(/^\/([A-Za-z0-9_]+)(?:@([A-Za-z0-9_]+))?/);
+  const match = text.match(/^\/([A-Za-z0-9_]+)(?:@([A-Za-z0-9_]+))?(?=\s|$)/);
   if (!match) {
     return false;
   }
@@ -152,7 +153,7 @@ export function isCommandForBot(text, botUsername) {
  * @param {Map<string, RouteRegistration> | Record<string, RouteRegistration>} [options.routes]
  * @returns {{
  *   register: (registration: RouteRegistration) => void,
- *   encode: (route: string, payload?: string, binding?: CallbackBinding) => { data: string, binding: CallbackBinding },
+ *   encode: (route: string, payload?: string) => { data: string },
  *   handle: (query: object) => Promise<{ handled: boolean, reason?: string, result?: unknown }>,
  * }}
  */
@@ -162,8 +163,6 @@ export function createCallbackRouter(options) {
   }
   /** @type {Map<string, RouteRegistration>} */
   const routes = new Map();
-  /** @type {Map<string, CallbackBinding>} */
-  const bindings = new Map();
 
   if (options.routes) {
     const entries =
@@ -186,23 +185,11 @@ export function createCallbackRouter(options) {
       routes.set(registration.name, registration);
     },
 
-    /**
-     * Encode callback_data and remember optional actor/chat binding keyed by data.
-     * @param {string} route
-     * @param {string} [payload]
-     * @param {CallbackBinding} [binding]
-     */
-    encode(route, payload = "", binding = {}) {
-      const data = encodeCallbackData(route, payload);
-      const reg = routes.get(route);
-      const merged = {
-        ...(reg?.binding || {}),
-        ...(binding || {}),
-      };
-      if (merged.userId != null || merged.chatId != null) {
-        bindings.set(data, merged);
+    encode(route, payload = "", legacyBinding) {
+      if (legacyBinding !== undefined) {
+        throw new TypeError("Configure route binding or resolveBinding before encoding an actor-specific callback");
       }
-      return { data, binding: merged };
+      return { data: encodeCallbackData(route, payload) };
     },
 
     /**
@@ -212,7 +199,7 @@ export function createCallbackRouter(options) {
       if (!query || typeof query !== "object") {
         return { handled: false, reason: "missing_query" };
       }
-      if (!query.from || typeof query.from.id !== "number") {
+      if (!Number.isSafeInteger(query.from?.id) || query.from.id <= 0 || typeof query.id !== "string" || !query.id) {
         return { handled: false, reason: "missing_actor" };
       }
       if (typeof query.data !== "string") {
@@ -236,9 +223,14 @@ export function createCallbackRouter(options) {
 
       const userId = query.from.id;
       const chatId = chatIdFromCallbackQuery(query);
-      const binding = bindings.get(query.data) || registration.binding || {};
+      const binding = registration.binding ?? {};
+      const resolved = registration.resolveBinding ? await registration.resolveBinding({ payload: decoded.payload, query }) : {};
+      if (!resolved || typeof resolved !== "object" || (registration.resolveBinding && resolved.userId == null && resolved.chatId == null)) {
+        await options.apiInjected("answerCallbackQuery", { callback_query_id: query.id, text: "This button is unavailable.", show_alert: true });
+        return { handled: true, reason: "binding_not_found" };
+      }
 
-      if (binding.userId != null && binding.userId !== userId) {
+      if ((binding.userId != null && binding.userId !== userId) || (resolved.userId != null && resolved.userId !== userId)) {
         await options.apiInjected("answerCallbackQuery", {
           callback_query_id: query.id,
           text: "This button is not for you.",
@@ -248,8 +240,8 @@ export function createCallbackRouter(options) {
       }
 
       if (
-        binding.chatId != null &&
-        (chatId == null || binding.chatId !== chatId)
+        (binding.chatId != null && binding.chatId !== chatId) ||
+        (resolved.chatId != null && resolved.chatId !== chatId)
       ) {
         await options.apiInjected("answerCallbackQuery", {
           callback_query_id: query.id,

@@ -1,21 +1,19 @@
 {
   "id": "mini-app-ton-connect",
   "name": "Mini App TON Connect session",
-  "description": "Dependency-injected TON Connect network/account session bridge that keeps wallet addresses distinct from Telegram user ids; no private keys, auto-transactions, or digital-goods payments.",
+  "description": "Observe a TON Connect wallet session and restrict chain-specific UI to the configured network.",
   "category": "mini-app",
   "version": "0.1.0",
-  "dependencies": ["mini-app-authz"],
+  "dependencies": [],
   "integration": [
-    "Copy gramblocks-web/mini-app-ton-connect.js and tgcloud/lib/gramblocks/mini-app-ton-connect.js into the project.",
-    "Inject a TON Connect UI/connector you already depend on: const bridge = createTonConnectBridge({ connector, telegramUserId: Telegram.WebApp.initDataUnsafe.user.id });",
-    "Persist only bridge.getSession() fields ({ telegramUserId, walletAddress, network, chain }) via your endpoint; never treat walletAddress as proof of Telegram identity.",
-    "Server: import { assertDistinctIdentities, bindWalletAccount } from '../lib/gramblocks/mini-app-ton-connect.js' after requireInitUser; reject payloads that set telegramUserId from the client.",
-    "This block does not call sendTransaction, signData for payments, or handle Stars/digital goods — keep those in payments blocks."
+    "Import createTonConnectBridge from gramblocks-web/mini-app-ton-connect.js and pass an initialized TonConnectUI instance as tonConnectUI. The default chain is mainnet (-239). Use -3 for testnet.",
+    "Call bridge.openConnect() from the connect button and use bridge.subscribe(render, onError) for connection and network changes. Call the returned unsubscribe function when the view unmounts.",
+    "Use this session for display and client-side gating. Server-side wallet ownership requires a verified TON proof with a one-time server challenge. Apply Telegram's Stars rules to digital goods."
   ],
   "sources": [
-    "https://docs.ton.org/develop/dapps/ton-connect/overview",
     "https://github.com/ton-connect/sdk",
-    "https://core.telegram.org/bots/webapps#webappuser"
+    "https://docs.ton.org/develop/dapps/ton-connect/overview",
+    "https://core.telegram.org/bots/blockchain-guidelines"
   ],
   "verification": ["local", "emulation"]
 }

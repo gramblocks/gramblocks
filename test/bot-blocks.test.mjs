@@ -162,12 +162,16 @@ test("callback router binds actor and chat; mismatches are answered", async () =
   let ran = false;
   router.register({
     name: "pay",
+    resolveBinding: ({ payload }) => payload === "sku1" ? { userId: 42, chatId: -1001 } : null,
     handler: async () => {
       ran = true;
     },
   });
 
-  const { data } = router.encode("pay", "sku1", { userId: 42, chatId: -1001 });
+  const { data } = createCallbackRouter({ apiInjected }).encode("pay", "sku1");
+  assert.throws(() => router.encode("pay", "sku1", { userId: 42 }));
+  const unavailable = await router.handle({ id: "missing", from: { id: 42 }, data: "gb:pay:missing" });
+  assert.equal(unavailable.reason, "binding_not_found");
 
   const foreign = await router.handle({
     id: "cq1",

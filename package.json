@@ -1,0 +1,29 @@
+{
+  "name": "@gramblocks/cli",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Install composable source blocks into Telegram Serverless projects",
+  "type": "module",
+  "license": "MIT",
+  "repository": "github:gramblocks/gramblocks",
+  "engines": {
+    "node": ">=22.15.0"
+  },
+  "bin": {
+    "gramblocks": "bin/gramblocks.js"
+  },
+  "files": [
+    "bin/",
+    "lib/",
+    "dist/registry.json"
+  ],
+  "scripts": {
+    "build:registry": "node scripts/build-registry.mjs",
+    "build:site": "node site/build.mjs",
+    "build": "npm run build:registry && npm run build:site",
+    "test": "npm run build:registry && node --experimental-vm-modules --test \"test/*.test.mjs\"",
+    "bench": "npm run build:registry && node scripts/bench.mjs",
+    "prepack": "npm run build:registry",
+    "test:live-smoke": "npm run build:registry && node scripts/live-smoke.mjs"
+  }
+}
