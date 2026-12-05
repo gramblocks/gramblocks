@@ -1,0 +1,18 @@
+{
+  "id": "booking-slots",
+  "name": "Booking Slots",
+  "description": "Atomic UTC booking slot reservation and owner-scoped release for Telegram bots and Mini Apps.",
+  "category": "operations",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Re-export gbBookingSlots and gbBookingReservations from tgcloud/lib/gramblocks/booking-slots.schema.js in tgcloud/schema.js and run npx tgcloud migrate.",
+    "Import createSlot, listOpenSlots, reserveSlot, releaseReservation, and closeSlot from ./lib/gramblocks/booking-slots.js in your bot handlers.",
+    "Call Mini App endpoint gramblocks_booking with { action: 'list' | 'reserve' | 'release', ... }; owner identity is read strictly from ctx.initData.user.id."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/serverless",
+    "https://core.telegram.org/bots/webapps"
+  ],
+  "verification": ["local", "emulation"]
+}

@@ -1,0 +1,18 @@
+{
+  "id": "lead-intake",
+  "name": "Lead Intake",
+  "description": "Privacy-scoped Telegram lead intake with explicit consent, minimal storage, and idempotent event receipt.",
+  "category": "bot",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Re-export gbLeadSubmissions from tgcloud/lib/gramblocks/lead-intake.schema.js in tgcloud/schema.js and run npx tgcloud migrate.",
+    "Import submitLead, getLeadForActor, listLeadsForActor, and purgeLeadsForActor from ./lib/gramblocks/lead-intake.js in your bot handler and pass update.update_id (or a client request ID) as idempotencyKey.",
+    "Never pass raw Telegram user profile metadata into storage; collect only explicit user-submitted topic, message, and opt-in contactChannel."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/serverless",
+    "https://core.telegram.org/bots/api"
+  ],
+  "verification": ["local", "emulation"]
+}

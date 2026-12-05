@@ -1,0 +1,18 @@
+{
+  "id": "editorial-queue",
+  "name": "Editorial Queue",
+  "description": "Role-authorized editorial approval queue with an explicit, idempotent channel publish boundary.",
+  "category": "community",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Re-export gbEditorialActors and gbEditorialItems from tgcloud/lib/gramblocks/editorial-queue.schema.js in tgcloud/schema.js and run npx tgcloud migrate.",
+    "Register authorized actors with setActorRole({ actorId, role, active: true }) before allowing draft submission, review, or publishing.",
+    "Wire submitDraft, reviewItem, and publishItem from ./lib/gramblocks/editorial-queue.js into separate command or callback handlers so publishing happens only on explicit publisher action."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/serverless",
+    "https://core.telegram.org/bots/api#sendmessage"
+  ],
+  "verification": ["local", "emulation"]
+}

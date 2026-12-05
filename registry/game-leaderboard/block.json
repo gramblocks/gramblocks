@@ -1,0 +1,18 @@
+{
+  "id": "game-leaderboard",
+  "name": "Game Leaderboard",
+  "description": "Game leaderboard with explicit server-authoritative score ingestion, idempotent events, and read-only Mini App queries.",
+  "category": "community",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Re-export gbLeaderboardEvents and gbLeaderboardEntries from tgcloud/lib/gramblocks/game-leaderboard.schema.js in tgcloud/schema.js and run npx tgcloud migrate.",
+    "Call recordVerifiedScore from ./lib/gramblocks/game-leaderboard.js only from trusted server-side game logic or verified callback handlers; client/browser authority sources are rejected.",
+    "Expose gramblocks_leaderboard as a read-only Mini App endpoint for fetching ranked standings and the authenticated user's own rank."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/serverless",
+    "https://core.telegram.org/bots/webapps"
+  ],
+  "verification": ["local", "emulation"]
+}

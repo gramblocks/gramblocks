@@ -1,0 +1,18 @@
+{
+  "id": "referral-attribution",
+  "name": "Referral Attribution",
+  "description": "Immutable first-touch referral attribution with self-referral rejection and code ownership checks.",
+  "category": "community",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Re-export gbReferralCodes and gbReferralAttributions from tgcloud/lib/gramblocks/referral-attribution.schema.js in tgcloud/schema.js and run npx tgcloud migrate.",
+    "Import registerReferralCode, deactivateReferralCode, attributeFirstTouch, getAttribution, and getReferrerStats from ./lib/gramblocks/referral-attribution.js.",
+    "Call attributeFirstTouch({ referredUserId: message.from.id, code }) on /start deep links; first attribution is permanently immutable."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/serverless",
+    "https://core.telegram.org/bots/features#deep-linking"
+  ],
+  "verification": ["local", "emulation"]
+}

@@ -1,0 +1,18 @@
+{
+  "id": "subscriber-preferences",
+  "name": "Subscriber Preferences",
+  "description": "Opt-in subscriber topic preference store with bounded cursor batches and no automated mass sending.",
+  "category": "community",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Re-export gbSubscriberPreferences from tgcloud/lib/gramblocks/subscriber-preferences.schema.js in tgcloud/schema.js and run npx tgcloud migrate.",
+    "Import setPreference, getUserPreferences, withdrawAll, and getOptedInBatch from ./lib/gramblocks/subscriber-preferences.js in your bot handlers.",
+    "Call Mini App endpoint gramblocks_preferences with { action: 'list' | 'set' | 'withdraw_all', ... } to let users manage only their own opt-in preferences."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/serverless",
+    "https://core.telegram.org/bots/webapps"
+  ],
+  "verification": ["local", "emulation"]
+}
