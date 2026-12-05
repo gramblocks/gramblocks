@@ -16,6 +16,13 @@ export const gbStarsOrders = table('gb_stars_orders', {
   idempotencyKey: text('idempotency_key').unique(),
   payload: text('payload').notNull().unique(),
   invoiceUrl: text('invoice_url'),
+  /**
+   * Immutable Telegram `pre_checkout_query.id` once claimed.
+   * Replays of the same query ID are allowed; a distinct query ID on the same
+   * one-time order is rejected to prevent double charges. If `answerPreCheckoutQuery`
+   * outcome is unknown, create a fresh order only after receipt reconciliation.
+   */
+  preCheckoutQueryId: text('pre_checkout_query_id'),
   telegramPaymentChargeId: text('telegram_payment_charge_id').unique(),
   providerPaymentChargeId: text('provider_payment_charge_id'),
   metadataJson: text('metadata_json'),

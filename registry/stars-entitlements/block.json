@@ -3,13 +3,14 @@
   "name": "Stars entitlement read model",
   "description": "Server-authoritative entitlement projections gated by settled Stars ledger entries, plus Mini App read endpoint and polling helper.",
   "category": "payments",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "dependencies": ["stars-settlement-ledger"],
   "integration": [
     "Schema wiring: re-export `export { gbStarsEntitlements } from './lib/gramblocks/stars_entitlements_schema.js';` in `tgcloud/schema.js` and run `npx tgcloud migrate`.",
     "Grant inside `stars-settlement-ledger`'s `onSettle` callback: `import { grantEntitlement } from './stars_entitlements.js'; await grantEntitlement({ telegramUserId: ctx.telegramUserId, entitlementId: 'pro', sourceChargeId: ctx.telegramPaymentChargeId, sourceOrderId: ctx.orderId, expiresAt: null });`.",
     "Mini App verification wiring: call `Telegram.WebApp.Serverless.call('gramblocks_stars_entitlements', {}, cb)` or `waitForEntitlement({ entitlementId: 'pro' })` from `gramblocks-web/stars-entitlements.js` after `openInvoice` returns `'paid'`.",
-    "Delayed & duplicate payment handling: `grantEntitlement` rejects any call lacking a valid non-refunded `settlement:<chargeId>` entry in `gb_stars_ledger` (`no successful grants before settlement`), and duplicate replays for the same `sourceChargeId` are idempotent no-ops.",
+    "Atomic grant: `grantEntitlement` uses parameterized `db.run` `INSERT…SELECT…ON CONFLICT…WHERE RETURNING` so settlement + non-refund checks are atomic with expiry-monotonic upserts (avoids undocumented query-builder `setWhere`).",
+    "Delayed & duplicate payment handling: rejects any call lacking a valid non-refunded `settlement:<chargeId>` entry (`no successful grants before settlement`); duplicate replays for the same `sourceChargeId` are idempotent no-ops.",
     "Support & reconciliation boundary: entitlement active state is derived from `status === 'active'` and `expiresAt > now` at read time; refunds revoke entitlements by `sourceChargeId` via `revokeEntitlementByCharge`."
   ],
   "sources": [

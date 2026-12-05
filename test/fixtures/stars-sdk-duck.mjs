@@ -271,6 +271,28 @@ export function buildCreateTableSql(tableDef) {
   return `CREATE TABLE IF NOT EXISTS ${quoteIdent(meta.tableName)} (${defs.join(', ')});`;
 }
 
+/**
+ * Compile a raw query for Telegram Serverless-style `db.run` / `db.get` / `db.all`.
+ * Accepts either a `sql\`...\`` tagged template or a SQL string with optional named `:param` object.
+ * @param {string | { [key: symbol]: true, strings: string[], values: unknown[] }} query
+ * @param {Record<string, unknown>} [params]
+ * @returns {{ text: string, params: unknown[] | [Record<string, unknown>] }}
+ */
+export function compileRawSdkQuery(query, params) {
+  if (query && query[SQL_EXPR]) {
+    const outParams = [];
+    const text = compileSqlExpr(query, outParams);
+    return { text, params: outParams };
+  }
+  if (typeof query !== 'string') {
+    throw new TypeError('db.run/get/all expects a SQL string or sql`...` tagged template');
+  }
+  if (params && typeof params === 'object' && !Array.isArray(params)) {
+    return { text: query, params: [params] };
+  }
+  return { text: query, params: Array.isArray(params) ? params : [] };
+}
+
 export function createSqliteDuckDb(sqliteDb = new DatabaseSync(':memory:')) {
   let writeHook = null;
 
@@ -280,7 +302,54 @@ export function createSqliteDuckDb(sqliteDb = new DatabaseSync(':memory:')) {
     }
   }
 
+  function executeRaw(query, params, mode) {
+    const compiled = compileRawSdkQuery(query, params);
+    checkWriteHook(compiled.text, compiled.params);
+    const stmt = sqliteDb.prepare(compiled.text);
+    const bind = compiled.params;
+
+    if (mode === 'get') {
+      const row = stmt.get(...bind);
+      return row ? { ...row } : null;
+    }
+    if (mode === 'all') {
+      return stmt.all(...bind).map((r) => ({ ...r }));
+    }
+
+    // run — match platform { rows, rowsAffected, lastInsertRowid }
+    if (/\breturning\b/i.test(compiled.text)) {
+      const rows = stmt.all(...bind).map((r) => ({ ...r }));
+      return {
+        rowsAffected: rows.length,
+        lastInsertRowid: Number(rows[0]?.rowid ?? rows[0]?.id ?? 0),
+        rows,
+      };
+    }
+    const info = stmt.run(...bind);
+    return {
+      rowsAffected: Number(info.changes ?? 0),
+      lastInsertRowid: Number(info.lastInsertRowid ?? 0),
+      rows: [],
+    };
+  }
+
   const db = {
+    /**
+     * Raw SDK run. Returns `{ rows, rowsAffected, lastInsertRowid }` like
+     * core.telegram.org/bots/serverless / @grammyjs/tgcloud.
+     * @param {string | object} query
+     * @param {Record<string, unknown>} [params]
+     */
+    async run(query, params) {
+      return executeRaw(query, params, 'run');
+    },
+    async get(query, params) {
+      return executeRaw(query, params, 'get');
+    },
+    async all(query, params) {
+      return executeRaw(query, params, 'all');
+    },
+
     select() {
       let fromMeta = null;
       let whereCond = null;

@@ -411,6 +411,37 @@ test('stars-checkout-bridge: server-derived initData endpoint, non-final client 
   );
   assert.equal(validPre.ok, true);
   assert.equal((await entitlementsMod.listUserEntitlements({ telegramUserId: 303, now })).length, 0);
+
+  const lockedOrder = await ordersMod.getOrderForUser({ orderId: rpcRes.orderId, telegramUserId: 303 });
+  assert.equal(lockedOrder.preCheckoutQueryId, 'pcq_ok');
+  assert.equal(lockedOrder.status, 'pre_checked');
+
+  // Same query ID replay is allowed (idempotent answer retry after unknown outcome).
+  const replayPre = await checkoutMod.handlePreCheckoutQuery(
+    {
+      id: 'pcq_ok',
+      from: { id: 303 },
+      currency: 'XTR',
+      total_amount: 250,
+      invoice_payload: order.payload,
+    },
+    { catalog, now },
+  );
+  assert.equal(replayPre.ok, true);
+
+  // Distinct query ID on the same one-time order must be rejected (double-charge guard).
+  const distinctPre = await checkoutMod.handlePreCheckoutQuery(
+    {
+      id: 'pcq_other',
+      from: { id: 303 },
+      currency: 'XTR',
+      total_amount: 250,
+      invoice_payload: order.payload,
+    },
+    { catalog, now },
+  );
+  assert.equal(distinctPre.ok, false);
+  assert.equal(distinctPre.reason, 'pre_checkout_query_locked');
 });
 
 test('stars-settlement-ledger + stars-entitlements: unsettled grant guard, duplicate idempotency, write failure repair, and reconciliation', async (t) => {
@@ -1000,4 +1031,206 @@ test('stars-usage-metering: settled-only top-ups, atomic conditional debits, con
   });
   assert.equal(refundRes.status, 'refunded');
   assert.equal((await usageMod.getUsageAccount({ telegramUserId: 909 })).balanceUnits, 0);
+});
+
+test('adversarial: repair refuses different-charge pending; refund buyer from local charge; renewal charge-match; catalog pass-through', async (t) => {
+  const { catalog, duck, bot, now, advanceTime } = setupHarness(t);
+
+  // Catalog must be passed on every RPC invocation — null/omitted without configure throws.
+  await assert.rejects(
+    () =>
+      checkoutMod.handleCheckoutEndpoint(
+        { sku: 'pack_pro' },
+        { initData: { user: { id: 1001 } } },
+        { catalog: null, now },
+      ),
+    { code: 'CATALOG_NOT_CONFIGURED' },
+  );
+  const explicitCheckout = await checkoutMod.handleCheckoutEndpoint(
+    { sku: 'pack_pro', idempotencyKey: 'explicit-1' },
+    { initData: { user: { id: 1001 } } },
+    { catalog, now },
+  );
+  assert.equal(explicitCheckout.expectedAmountStars, 250);
+
+  // --- Different-charge pending must fail closed, not grant ---
+  const { order: oneTimeOrder } = await ordersMod.createStarsOrderAndInvoice({
+    telegramUserId: 1001,
+    sku: 'pack_pro',
+    catalog,
+    idempotencyKey: 'adv-settle-1',
+    now,
+  });
+
+  await settlementMod.handleSuccessfulPayment(
+    {
+      from: { id: 1001 },
+      successful_payment: {
+        currency: 'XTR',
+        total_amount: 250,
+        invoice_payload: oneTimeOrder.payload,
+        telegram_payment_charge_id: 'chg_canonical_1001',
+      },
+    },
+    {
+      now,
+      onSettle: async (ctx) => {
+        await entitlementsMod.grantEntitlement({
+          telegramUserId: ctx.telegramUserId,
+          entitlementId: 'pro_lifetime',
+          sourceChargeId: ctx.telegramPaymentChargeId,
+          sourceOrderId: ctx.orderId,
+          now,
+        });
+      },
+    },
+  );
+
+  // Inject a pending ledger row for a different charge on the same order (adversarial / partial-write ghost).
+  duck.sqliteDb
+    .prepare(
+      `INSERT INTO "gb_stars_ledger" (
+        "event_key", "event_type", "telegram_payment_charge_id", "provider_payment_charge_id",
+        "order_id", "telegram_user_id", "sku", "currency", "amount_stars",
+        "is_recurring", "is_first_recurring", "subscription_expiration_date",
+        "grant_state", "last_error", "occurred_at", "applied_at", "updated_at"
+      ) VALUES (?, 'settlement', ?, NULL, ?, 1001, 'pack_pro', 'XTR', 250, 0, 0, NULL, 'pending', NULL, ?, NULL, ?)`,
+    )
+    .run(
+      'settlement:chg_ghost_1001',
+      'chg_ghost_1001',
+      oneTimeOrder.orderId,
+      now(),
+      now(),
+    );
+
+  let ghostGranted = false;
+  const repair = await settlementMod.reconcilePendingSettlements({
+    now,
+    onSettle: async () => {
+      ghostGranted = true;
+    },
+  });
+  assert.equal(ghostGranted, false);
+  assert.ok(repair.rejected >= 1);
+  assert.ok(repair.failed.some((f) => f.chargeId === 'chg_ghost_1001' && /different_charge|fail_closed/.test(f.error)));
+  const ghostRow = duck.sqliteDb
+    .prepare(`SELECT grant_state, last_error FROM "gb_stars_ledger" WHERE event_key = ?`)
+    .get('settlement:chg_ghost_1001');
+  assert.equal(ghostRow.grant_state, 'rejected');
+  assert.equal(ghostRow.last_error, 'order_already_settled_different_charge');
+
+  // --- refunded_payment with message.from = bot resolves buyer from local settlement ---
+  const botSenderRefund = await refundsMod.handleRefundedPayment(
+    {
+      from: { id: 999999001, is_bot: true },
+      refunded_payment: {
+        currency: 'XTR',
+        total_amount: 250,
+        invoice_payload: oneTimeOrder.payload,
+        telegram_payment_charge_id: 'chg_canonical_1001',
+      },
+    },
+    { now },
+  );
+  assert.equal(botSenderRefund.status, 'reversed');
+  assert.equal(botSenderRefund.reversed, true);
+  assert.equal(
+    (await entitlementsMod.getEntitlement({ telegramUserId: 1001, entitlementId: 'pro_lifetime', now })).isActive,
+    false,
+  );
+  const refundRow = duck.sqliteDb
+    .prepare(`SELECT telegram_user_id FROM "gb_stars_refunds" WHERE telegram_payment_charge_id = ?`)
+    .get('chg_canonical_1001');
+  assert.equal(refundRow.telegram_user_id, 1001);
+
+  // Replay completes idempotent effects after simulated mid-write (already completed).
+  const replayRefund = await refundsMod.handleRefundedPayment(
+    {
+      from: { id: 999999001, is_bot: true },
+      refunded_payment: {
+        currency: 'XTR',
+        total_amount: 250,
+        invoice_payload: oneTimeOrder.payload,
+        telegram_payment_charge_id: 'chg_canonical_1001',
+      },
+    },
+    { now },
+  );
+  assert.equal(replayRefund.status, 'duplicate');
+  assert.equal(
+    (await entitlementsMod.getEntitlement({ telegramUserId: 1001, entitlementId: 'pro_lifetime', now })).isActive,
+    false,
+  );
+
+  // --- Renewal refund must not mark whole initial order refunded ---
+  const { order: subOrder } = await ordersMod.createStarsOrderAndInvoice({
+    telegramUserId: 1002,
+    sku: 'sub_plus_30d',
+    catalog,
+    now,
+  });
+  const period1End = now() + 2592000;
+  await settlementMod.handleSuccessfulPayment(
+    {
+      from: { id: 1002 },
+      successful_payment: {
+        currency: 'XTR',
+        total_amount: 150,
+        invoice_payload: subOrder.payload,
+        telegram_payment_charge_id: 'sub_initial_1002',
+        is_recurring: true,
+        is_first_recurring: true,
+        subscription_expiration_date: period1End,
+      },
+    },
+    {
+      now,
+      onSettle: async (ctx) => {
+        await subscriptionsMod.applySubscriptionPayment(ctx, { entitlementId: 'plus_member', now });
+      },
+    },
+  );
+  advanceTime(2592000);
+  const period2End = now() + 2592000;
+  await settlementMod.handleSuccessfulPayment(
+    {
+      from: { id: 1002 },
+      successful_payment: {
+        currency: 'XTR',
+        total_amount: 150,
+        invoice_payload: subOrder.payload,
+        telegram_payment_charge_id: 'sub_renewal_1002',
+        is_recurring: true,
+        is_first_recurring: false,
+        subscription_expiration_date: period2End,
+      },
+    },
+    {
+      now,
+      onSettle: async (ctx) => {
+        await subscriptionsMod.applySubscriptionPayment(ctx, { entitlementId: 'plus_member', now });
+      },
+    },
+  );
+
+  const renewalRefund = await refundsMod.issueStarRefund({
+    telegramUserId: 1002,
+    telegramPaymentChargeId: 'sub_renewal_1002',
+    now,
+  });
+  assert.equal(renewalRefund.status, 'refunded');
+  const subOrderAfter = await ordersMod.getOrderForUser({ orderId: subOrder.orderId, telegramUserId: 1002 });
+  assert.equal(subOrderAfter.status, 'settled');
+  assert.equal(subOrderAfter.telegramPaymentChargeId, 'sub_initial_1002');
+
+  // Raw SDK run/get shape used by atomic grants ({ rows, rowsAffected, ... }).
+  const rawGet = await duck.db.get(`SELECT 1 AS ok WHERE 1 = :one`, { ':one': 1 });
+  assert.equal(rawGet.ok, 1);
+  const rawRun = await duck.db.run(
+    `UPDATE "gb_stars_orders" SET "updated_at" = "updated_at" WHERE 0 RETURNING "order_id"`,
+  );
+  assert.ok(Array.isArray(rawRun.rows));
+  assert.equal(typeof rawRun.rowsAffected, 'number');
+  assert.equal(rawRun.rowsAffected, 0);
 });

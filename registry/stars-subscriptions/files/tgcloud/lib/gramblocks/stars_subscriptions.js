@@ -1,5 +1,5 @@
 import { api as sdkApi, db as sdkDb } from 'sdk';
-import { and, eq, lte, ne, or, sql } from 'sdk/db';
+import { and, eq, ne, or } from 'sdk/db';
 import {
   STARS_SUBSCRIPTION_PERIOD_SECONDS,
   StarsOrderError,
@@ -7,7 +7,6 @@ import {
   defaultNowSeconds,
 } from './stars_orders.js';
 import { refundEventKey, settlementEventKey } from './stars_settlement.js';
-import { gbStarsLedger } from './stars_settlement_schema.js';
 import { grantEntitlement, revokeEntitlementByCharge } from './stars_entitlements.js';
 import { gbStarsSubscriptions } from './stars_subscriptions_schema.js';
 
@@ -23,9 +22,33 @@ export function buildSubscriptionKey(telegramUserId, sku) {
 }
 
 /**
+ * @param {Record<string, any> | null | undefined} row
+ */
+function normalizeSubscriptionRow(row) {
+  if (!row) return null;
+  if (row.subscriptionKey !== undefined) return row;
+  return {
+    subscriptionKey: row.subscription_key,
+    telegramUserId: row.telegram_user_id,
+    sku: row.sku,
+    entitlementId: row.entitlement_id,
+    orderId: row.order_id,
+    initialChargeId: row.initial_charge_id,
+    latestChargeId: row.latest_charge_id,
+    status: row.status,
+    subscriptionPeriod: row.subscription_period,
+    currentPeriodEnd: row.current_period_end,
+    renewalCount: row.renewal_count,
+    canceledAt: row.canceled_at ?? null,
+    updatedAt: row.updated_at,
+  };
+}
+
+/**
  * Apply a settled initial or renewal recurring Stars payment.
  * Enforces monotonic `currentPeriodEnd` (reordered older renewals cannot shrink active periods),
- * duplicate charge ID idempotency, and settlement/non-refund verification.
+ * duplicate charge ID idempotency, and settlement/non-refund verification via a single
+ * parameterized `db.run` `INSERT…SELECT…ON CONFLICT…WHERE RETURNING` (no undocumented setWhere).
  *
  * @param {Object} settledCtx - Context passed to `stars-settlement-ledger`'s `onSettle`.
  * @param {Object} options
@@ -71,77 +94,92 @@ export async function applySubscriptionPayment(
       `Telegram Bot API requires subscriptionPeriod === ${STARS_SUBSCRIPTION_PERIOD_SECONDS}`,
     );
   }
-
-  const settlement = await db
-    .select()
-    .from(gbStarsLedger)
-    .where(eq(gbStarsLedger.eventKey, settlementEventKey(chargeId)))
-    .get();
-
-  if (
-    !settlement ||
-    settlement.telegramUserId !== userId ||
-    settlement.grantState === 'rejected' ||
-    settlement.grantState === 'superseded_by_refund'
-  ) {
-    throw new StarsOrderError('UNSETTLED_GRANT_FORBIDDEN', 'Subscription payment is not backed by a valid settlement');
-  }
-
-  const refundRow = await db
-    .select()
-    .from(gbStarsLedger)
-    .where(eq(gbStarsLedger.eventKey, refundEventKey(chargeId)))
-    .get();
-  if (refundRow) {
-    throw new StarsOrderError('REFUNDED_CHARGE_CANNOT_GRANT', 'Cannot apply refunded subscription charge');
+  if (typeof db?.run !== 'function' || typeof db?.get !== 'function') {
+    throw new StarsOrderError('DB_RUN_REQUIRED', 'applySubscriptionPayment requires sdk db.run/db.get');
   }
 
   const nowSec = now();
   const subKey = buildSubscriptionKey(userId, sku);
+  const settlementKey = settlementEventKey(chargeId);
+  const refundKey = refundEventKey(chargeId);
 
-  const upserted = await db
-    .insert(gbStarsSubscriptions)
-    .values({
-      subscriptionKey: subKey,
-      telegramUserId: userId,
-      sku,
-      entitlementId,
-      orderId,
-      initialChargeId: chargeId,
-      latestChargeId: chargeId,
-      status: 'active',
-      subscriptionPeriod,
-      currentPeriodEnd: expDate,
-      renewalCount: 1,
-      canceledAt: null,
-      updatedAt: nowSec,
-    })
-    .onConflictDoUpdate({
-      target: gbStarsSubscriptions.subscriptionKey,
-      set: {
-        entitlementId,
-        latestChargeId: chargeId,
-        status: 'active',
-        currentPeriodEnd: expDate,
-        renewalCount: sql`${gbStarsSubscriptions.renewalCount} + 1`,
-        canceledAt: null,
-        updatedAt: nowSec,
-      },
-      setWhere: and(
-        ne(gbStarsSubscriptions.latestChargeId, chargeId),
-        lte(gbStarsSubscriptions.currentPeriodEnd, expDate),
-      ),
-    })
-    .returning()
-    .run();
+  const upserted = await db.run(
+    `INSERT INTO "gb_stars_subscriptions" (
+       "subscription_key", "telegram_user_id", "sku", "entitlement_id", "order_id",
+       "initial_charge_id", "latest_charge_id", "status", "subscription_period",
+       "current_period_end", "renewal_count", "canceled_at", "updated_at"
+     )
+     SELECT
+       :subKey, :userId, :sku, :entitlementId, :orderId,
+       :chargeId, :chargeId, 'active', :subscriptionPeriod,
+       :expDate, 1, NULL, :nowSec
+     WHERE EXISTS (
+       SELECT 1 FROM "gb_stars_ledger"
+       WHERE "event_key" = :settlementKey
+         AND "telegram_user_id" = :userId
+         AND "grant_state" NOT IN ('rejected', 'superseded_by_refund')
+     )
+     AND NOT EXISTS (
+       SELECT 1 FROM "gb_stars_ledger"
+       WHERE "event_key" = :refundKey
+     )
+     ON CONFLICT("subscription_key") DO UPDATE SET
+       "entitlement_id" = excluded."entitlement_id",
+       "latest_charge_id" = excluded."latest_charge_id",
+       "status" = 'active',
+       "current_period_end" = excluded."current_period_end",
+       "renewal_count" = "gb_stars_subscriptions"."renewal_count" + 1,
+       "canceled_at" = NULL,
+       "updated_at" = excluded."updated_at"
+     WHERE "gb_stars_subscriptions"."latest_charge_id" != excluded."latest_charge_id"
+       AND "gb_stars_subscriptions"."current_period_end" <= excluded."current_period_end"
+     RETURNING *`,
+    {
+      ':subKey': subKey,
+      ':userId': userId,
+      ':sku': sku,
+      ':entitlementId': entitlementId,
+      ':orderId': orderId,
+      ':chargeId': chargeId,
+      ':subscriptionPeriod': subscriptionPeriod,
+      ':expDate': expDate,
+      ':nowSec': nowSec,
+      ':settlementKey': settlementKey,
+      ':refundKey': refundKey,
+    },
+  );
+
+  if (!upserted.rows || upserted.rows.length === 0) {
+    const settlement = await db.get(
+      `SELECT "telegram_user_id", "grant_state" FROM "gb_stars_ledger" WHERE "event_key" = :settlementKey`,
+      { ':settlementKey': settlementKey },
+    );
+    const settlementUserId = settlement?.telegram_user_id ?? settlement?.telegramUserId;
+    const grantState = settlement?.grant_state ?? settlement?.grantState;
+    if (
+      !settlement ||
+      settlementUserId !== userId ||
+      grantState === 'rejected' ||
+      grantState === 'superseded_by_refund'
+    ) {
+      throw new StarsOrderError('UNSETTLED_GRANT_FORBIDDEN', 'Subscription payment is not backed by a valid settlement');
+    }
+    const refundRow = await db.get(
+      `SELECT "event_key" FROM "gb_stars_ledger" WHERE "event_key" = :refundKey`,
+      { ':refundKey': refundKey },
+    );
+    if (refundRow) {
+      throw new StarsOrderError('REFUNDED_CHARGE_CANNOT_GRANT', 'Cannot apply refunded subscription charge');
+    }
+  }
 
   const subscription =
-    upserted[0] ??
-    (await db
-      .select()
-      .from(gbStarsSubscriptions)
-      .where(eq(gbStarsSubscriptions.subscriptionKey, subKey))
-      .get());
+    normalizeSubscriptionRow(upserted.rows?.[0]) ??
+    normalizeSubscriptionRow(
+      await db.get(`SELECT * FROM "gb_stars_subscriptions" WHERE "subscription_key" = :subKey`, {
+        ':subKey': subKey,
+      }),
+    );
 
   const entResult = await grantEntitlement({
     telegramUserId: userId,
@@ -154,8 +192,8 @@ export async function applySubscriptionPayment(
   });
 
   return {
-    applied: Boolean(upserted && upserted.length > 0),
-    duplicate: !upserted || upserted.length === 0,
+    applied: Boolean(upserted.rows && upserted.rows.length > 0),
+    duplicate: !upserted.rows || upserted.rows.length === 0,
     subscription,
     entitlement: entResult.entitlement,
   };

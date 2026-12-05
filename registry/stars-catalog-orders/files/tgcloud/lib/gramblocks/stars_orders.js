@@ -360,6 +360,7 @@ export async function createStarsOrderAndInvoice({
         idempotencyKey: normalizedIdempotencyKey,
         payload,
         invoiceUrl: null,
+        preCheckoutQueryId: null,
         telegramPaymentChargeId: null,
         providerPaymentChargeId: null,
         metadataJson,

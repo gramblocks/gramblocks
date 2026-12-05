@@ -3,13 +3,14 @@
   "name": "Stars refunds and reversal",
   "description": "Idempotent bot-initiated refundStarPayment execution, refunded_payment service message handling, and out-of-order reversal protection.",
   "category": "payments",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "dependencies": ["stars-settlement-ledger", "stars-entitlements"],
   "integration": [
     "Schema wiring: re-export `export { gbStarsRefunds } from './lib/gramblocks/stars_refunds_schema.js';` in `tgcloud/schema.js` and run `npx tgcloud migrate`.",
-    "Message handler wiring (`tgcloud/handlers/message.js`): `import { handleRefundedPayment } from '../lib/gramblocks/stars_refunds.js'; if (message.refunded_payment) { await handleRefundedPayment(message, { onRevoke: async (ctx) => { /* optional subscription or usage reversal */ } }); }`.",
+    "Message handler wiring (`tgcloud/handlers/message.js`): `import { handleRefundedPayment } from '../lib/gramblocks/stars_refunds.js'; if (message.refunded_payment) { await handleRefundedPayment(message, { onRevoke: async (ctx) => { /* optional subscription or usage reversal — must be idempotent */ } }); }`.",
     "Support refund wiring: call `await issueStarRefund({ telegramUserId, telegramPaymentChargeId, reason, onRevoke })` from an admin/support action. If `api.refundStarPayment` fails, the refund record stays `'failed'` so support can retry without prematurely revoking entitlements.",
-    "Delayed & reordered event handling: `handleRefundedPayment` writes `refund:<chargeId>` into `gb_stars_ledger` even if `successful_payment` arrives later, causing delayed settlements for that charge ID to become `'superseded_by_refund'` with zero grants.",
+    "Buyer resolution: `handleRefundedPayment` resolves the buyer from the matched local settlement/order + verified amount — never from `message.from` (often the bot for bot-initiated refunds).",
+    "Delayed & reordered event handling: writes `refund:<chargeId>` even if `successful_payment` arrives later (`superseded_by_refund`). Replays complete idempotent revoke effects after mid-write failure. Refunding a renewal charge does not mark the whole initial order refunded (charge match).",
     "Support & reconciliation boundary: Telegram Stars refunds via `refundStarPayment` are full refunds keyed strictly by `(user_id, telegram_payment_charge_id)` and must match the original settling user."
   ],
   "sources": [

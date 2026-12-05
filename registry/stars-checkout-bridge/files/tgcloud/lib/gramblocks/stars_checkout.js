@@ -1,5 +1,5 @@
 import { api as sdkApi, db as sdkDb } from 'sdk';
-import { and, eq, inArray } from 'sdk/db';
+import { and, eq, inArray, isNull, or } from 'sdk/db';
 import {
   STARS_CURRENCY,
   StarsOrderError,
@@ -12,13 +12,22 @@ import {
 import { gbStarsOrders } from './stars_orders_schema.js';
 
 export const DEFAULT_PRE_CHECKOUT_DEADLINE_MS = 8000;
-const ELIGIBLE_PRECHECKOUT_STATUSES = ['created', 'invoice_issued', 'pre_checked'];
+const OPEN_PRECHECKOUT_STATUSES = ['created', 'invoice_issued'];
 
+/**
+ * Optional same-isolate convenience for demos/tests only.
+ * Telegram Serverless isolates do not share module globals across invocations —
+ * production RPC handlers must pass an app-owned catalog on every call:
+ * `handleCheckoutEndpoint(input, ctx, { catalog })`.
+ * Prefer a direct import of the app catalog over `configureStarsCheckout`.
+ * @type {ReadonlyMap<string, import('./stars_orders.js').StarsCatalogItem> | null}
+ */
 let configuredCatalog = null;
 
 /**
- * Register the server-side Stars catalog used by the `gramblocks_stars_checkout` RPC endpoint.
- * Pure in-memory assignment with no I/O.
+ * Register a server-side Stars catalog for the optional module-global checkout path.
+ * Pure in-memory assignment with no I/O. Not durable across isolates — pass `catalog`
+ * explicitly to `handleCheckoutEndpoint` / `handlePreCheckoutQuery` in production.
  *
  * @param {ReadonlyMap<string, import('./stars_orders.js').StarsCatalogItem>} catalog
  * @returns {void}
@@ -41,6 +50,9 @@ export function getConfiguredStarsCatalog() {
  * Handle a Telegram `pre_checkout_query` update.
  * Enforces the server catalog price, `XTR` currency, scoped Telegram user, and a strict
  * deadline budget (default 8000 ms inside Telegram's 10-second `BOT_PRECHECKOUT_TIMEOUT` limit).
+ * Claims an immutable `preCheckoutQueryId` so a distinct query cannot approve the same
+ * one-time order (double-charge guard). Same-query replays are allowed; if answer outcome
+ * is unknown, create a fresh order only after receipt reconciliation — never a new query ID.
  * Never grants entitlements or marks an order settled.
  *
  * @param {Object} preCheckoutQuery - Telegram `PreCheckoutQuery` update object.
@@ -154,25 +166,69 @@ export async function handlePreCheckoutQuery(
     }
   }
 
-  if (!ELIGIBLE_PRECHECKOUT_STATUSES.includes(order.status)) {
+  if (order.status === 'settled' || order.status === 'refunded' || order.status === 'cancelled') {
+    return reject(`ineligible_order_status:${order.status}`, 'This order is no longer open for payment.', orderId);
+  }
+
+  // Distinct query ID while another is already claimed locks the order against double charge.
+  if (
+    typeof order.preCheckoutQueryId === 'string' &&
+    order.preCheckoutQueryId.length > 0 &&
+    order.preCheckoutQueryId !== queryId
+  ) {
+    return reject(
+      'pre_checkout_query_locked',
+      'This order already has a pending checkout confirmation. Start a new order after reconciling any receipt.',
+      orderId,
+    );
+  }
+
+  if (!OPEN_PRECHECKOUT_STATUSES.includes(order.status) && order.status !== 'pre_checked') {
     return reject(`ineligible_order_status:${order.status}`, 'This order is no longer open for payment.', orderId);
   }
 
   try {
+    const nowSec = now();
+    // CAS: claim immutable query ID from open statuses, or replay the same query ID on pre_checked.
     const updated = await db
       .update(gbStarsOrders)
-      .set({ status: 'pre_checked', updatedAt: now() })
+      .set({
+        status: 'pre_checked',
+        preCheckoutQueryId: queryId,
+        updatedAt: nowSec,
+      })
       .where(
         and(
           eq(gbStarsOrders.orderId, orderId),
           eq(gbStarsOrders.telegramUserId, fromUserId),
-          inArray(gbStarsOrders.status, ELIGIBLE_PRECHECKOUT_STATUSES),
+          or(
+            and(
+              inArray(gbStarsOrders.status, OPEN_PRECHECKOUT_STATUSES),
+              or(isNull(gbStarsOrders.preCheckoutQueryId), eq(gbStarsOrders.preCheckoutQueryId, queryId)),
+            ),
+            and(eq(gbStarsOrders.status, 'pre_checked'), eq(gbStarsOrders.preCheckoutQueryId, queryId)),
+          ),
         ),
       )
       .returning()
       .run();
 
     if (!updated || updated.length === 0) {
+      const refreshed = await db
+        .select()
+        .from(gbStarsOrders)
+        .where(eq(gbStarsOrders.orderId, orderId))
+        .get();
+      if (
+        refreshed?.preCheckoutQueryId &&
+        refreshed.preCheckoutQueryId !== queryId
+      ) {
+        return reject(
+          'pre_checkout_query_locked',
+          'This order already has a pending checkout confirmation. Start a new order after reconciling any receipt.',
+          orderId,
+        );
+      }
       return reject('order_state_raced', 'Order status changed during checkout. Please try again.', orderId);
     }
   } catch {
@@ -190,6 +246,9 @@ export async function handlePreCheckoutQuery(
     });
     return { ok: true, answered: true, reason: 'approved', orderId, telegramUserId: fromUserId };
   } catch (err) {
+    // Unknown answer outcome: order remains locked to this query ID. Replays of the same
+    // query may retry answerPreCheckoutQuery; a fresh order is required only after receipt
+    // reconciliation confirms whether Stars were debited.
     return {
       ok: false,
       answered: false,
@@ -205,6 +264,9 @@ export async function handlePreCheckoutQuery(
  * Mini App RPC endpoint handler for creating a server-priced Stars checkout invoice.
  * Derives `telegramUserId` strictly from platform-verified `ctx.initData.user.id` and
  * ignores any client-supplied price, currency, or user ID fields.
+ *
+ * Always pass an app-owned `catalog` on every invocation. `configureStarsCheckout` is a
+ * same-isolate convenience only and is not ready without that explicit initialize.
  *
  * @param {Object} input
  * @param {string} input.sku
@@ -240,7 +302,7 @@ export async function handleCheckoutEndpoint(
   if (!catalog) {
     throw new StarsOrderError(
       'CATALOG_NOT_CONFIGURED',
-      'Call configureStarsCheckout({ catalog }) before invoking gramblocks_stars_checkout',
+      'Pass an app-owned catalog to handleCheckoutEndpoint(input, ctx, { catalog }) on every RPC invocation (configureStarsCheckout is same-isolate only)',
     );
   }
 

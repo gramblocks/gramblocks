@@ -3,12 +3,13 @@
   "name": "Stars settlement ledger and reconciliation",
   "description": "Charge-ID-idempotent settlement of successful_payment updates, failure-resilient grant tracking, and Bot API getStarTransactions reconciliation.",
   "category": "payments",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "dependencies": ["stars-catalog-orders"],
   "integration": [
     "Schema wiring: re-export `export { gbStarsLedger } from './lib/gramblocks/stars_settlement_schema.js';` in `tgcloud/schema.js` and run `npx tgcloud migrate`.",
-    "Message handler wiring (`tgcloud/handlers/message.js`): `import { handleSuccessfulPayment } from '../lib/gramblocks/stars_settlement.js'; if (message.successful_payment) { await handleSuccessfulPayment(message, { onSettle: async (ctx) => { /* grant entitlement, subscription, or usage credits */ } }); }`.",
-    "Delayed & duplicate payment handling: `handleSuccessfulPayment` keys `gb_stars_ledger` on `settlement:<telegram_payment_charge_id>`. Duplicate deliveries after `grantState === 'applied'` are no-ops; deliveries after a downstream write failure leave `grantState === 'pending'` so replays or `reconcilePendingSettlements({ onSettle })` repair the grant without double-charging.",
+    "Message handler wiring (`tgcloud/handlers/message.js`): `import { handleSuccessfulPayment } from '../lib/gramblocks/stars_settlement.js'; if (message.successful_payment) { await handleSuccessfulPayment(message, { onSettle: async (ctx) => { /* grant entitlement, subscription, or usage credits — must be idempotent under concurrent/replay delivery */ } }); }`.",
+    "Delayed & duplicate payment handling: `handleSuccessfulPayment` keys `gb_stars_ledger` on `settlement:<telegram_payment_charge_id>`. Duplicate deliveries after `grantState === 'applied'` are no-ops; deliveries after a downstream write failure leave `grantState === 'pending'` so replays or `reconcilePendingSettlements({ onSettle })` rerun the common settlement pipeline without double-charging.",
+    "Repair safety: `reconcilePendingSettlements` enforces the canonical accepted order charge plus matching identity, amount, and recurring flags. Rejected / different-charge pending rows fail closed with actionable reconciliation errors instead of granting.",
     "Reordered events: if a refund record (`refund:<chargeId>`) already exists before `successful_payment` arrives, settlement records `grantState: 'superseded_by_refund'` and suppresses `onSettle`.",
     "Support & reconciliation boundary: schedule or run `reconcileStarTransactions({ offset, limit })` (wraps Bot API `getStarTransactions`) to detect missed webhooks, amount discrepancies, or unrecorded refunds. `getStarTransactions` is read-only auditing and does not replace `successful_payment` fulfillment."
   ],

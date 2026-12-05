@@ -3,7 +3,7 @@
   "name": "Stars catalog and order issuance",
   "description": "Server-priced Telegram Stars (XTR) catalog, scoped order records, and Bot API invoice issuance.",
   "category": "payments",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "dependencies": [],
   "integration": [
     "Schema wiring: re-export `export { gbStarsOrders } from './lib/gramblocks/stars_orders_schema.js';` in `tgcloud/schema.js` and run `npx tgcloud migrate`.",

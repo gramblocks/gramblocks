@@ -38,10 +38,216 @@ export function mismatchEventKey(chargeId) {
 }
 
 /**
+ * @param {Record<string, unknown>} ledgerRow
+ * @param {Record<string, unknown>} order
+ * @returns {string | null} rejection reason, or null when the pending row may proceed
+ */
+export function validatePendingSettlementAgainstOrder(ledgerRow, order) {
+  if (!order) return 'order_not_found';
+  if (order.telegramUserId !== ledgerRow.telegramUserId) return 'user_mismatch';
+  if (order.currency !== ledgerRow.currency) return 'currency_mismatch';
+  if (order.expectedAmountStars !== ledgerRow.amountStars) return 'amount_mismatch';
+  if (order.status === 'cancelled') return 'order_cancelled';
+  if (order.status === 'refunded') return 'order_refunded';
+
+  const isRenewal = Boolean(ledgerRow.isRecurring) && !Boolean(ledgerRow.isFirstRecurring);
+  if (isRenewal) {
+    if (!ledgerRow.isRecurring) return 'recurring_flag_mismatch';
+    return null;
+  }
+
+  // One-time / first-recurring: only the canonical accepted order charge may grant.
+  if (order.status === 'settled') {
+    if (order.telegramPaymentChargeId !== ledgerRow.telegramPaymentChargeId) {
+      return 'order_already_settled_different_charge';
+    }
+    return null;
+  }
+
+  if (!SETTLEABLE_ORDER_STATUSES.includes(order.status)) {
+    return `order_state_ineligible:${order.status}`;
+  }
+  return null;
+}
+
+/**
+ * Shared settlement completion: order CAS (non-renewal), refund race guard, onSettle, mark applied.
+ * Used by both live `successful_payment` handling and pending repair.
+ *
+ * @param {Object} params
+ * @returns {Promise<{
+ *   status: 'settled' | 'repaired' | 'superseded_by_refund' | 'rejected',
+ *   granted: boolean,
+ *   reason?: string,
+ *   order: Record<string, unknown> | null,
+ *   ledger: Record<string, unknown> | null
+ * }>}
+ */
+async function completeSettlementGrant({
+  order,
+  ledgerRow,
+  chargeId,
+  providerPaymentChargeId,
+  amountStars,
+  isRecurring,
+  isFirstRecurring,
+  subscriptionExpirationDate,
+  telegramUserId,
+  onSettle,
+  repaired = false,
+  now = defaultNowSeconds,
+  db = sdkDb,
+}) {
+  const sKey = settlementEventKey(chargeId);
+  const isRenewal = isRecurring && !isFirstRecurring;
+  let settledOrder = order;
+
+  if (!isRenewal && order.status !== 'settled') {
+    const nowSec = now();
+    const updatedOrders = await db
+      .update(gbStarsOrders)
+      .set({
+        status: 'settled',
+        telegramPaymentChargeId: chargeId,
+        providerPaymentChargeId: providerPaymentChargeId ?? null,
+        settledAt: nowSec,
+        updatedAt: nowSec,
+      })
+      .where(
+        and(
+          eq(gbStarsOrders.orderId, order.orderId),
+          eq(gbStarsOrders.telegramUserId, telegramUserId),
+          inArray(gbStarsOrders.status, SETTLEABLE_ORDER_STATUSES),
+        ),
+      )
+      .returning()
+      .run();
+
+    if (updatedOrders && updatedOrders.length > 0) {
+      settledOrder = updatedOrders[0];
+    } else {
+      const refreshed = await db
+        .select()
+        .from(gbStarsOrders)
+        .where(eq(gbStarsOrders.orderId, order.orderId))
+        .get();
+
+      if (refreshed?.status === 'refunded') {
+        await db
+          .update(gbStarsLedger)
+          .set({ grantState: 'superseded_by_refund', updatedAt: now() })
+          .where(and(eq(gbStarsLedger.eventKey, sKey), eq(gbStarsLedger.grantState, 'pending')))
+          .run();
+        return { status: 'superseded_by_refund', granted: false, order: refreshed, ledger: ledgerRow };
+      }
+
+      if (refreshed?.status === 'settled' && refreshed?.telegramPaymentChargeId === chargeId) {
+        settledOrder = refreshed;
+      } else {
+        const reason =
+          refreshed?.status === 'settled' && refreshed?.telegramPaymentChargeId !== chargeId
+            ? 'order_already_settled_different_charge'
+            : 'order_state_ineligible';
+        await db
+          .update(gbStarsLedger)
+          .set({
+            grantState: 'rejected',
+            lastError: reason,
+            updatedAt: now(),
+          })
+          .where(and(eq(gbStarsLedger.eventKey, sKey), eq(gbStarsLedger.grantState, 'pending')))
+          .run();
+        return { status: 'rejected', granted: false, reason, order: refreshed, ledger: ledgerRow };
+      }
+    }
+  } else if (!isRenewal && order.status === 'settled' && order.telegramPaymentChargeId !== chargeId) {
+    await db
+      .update(gbStarsLedger)
+      .set({
+        grantState: 'rejected',
+        lastError: 'order_already_settled_different_charge',
+        updatedAt: now(),
+      })
+      .where(and(eq(gbStarsLedger.eventKey, sKey), eq(gbStarsLedger.grantState, 'pending')))
+      .run();
+    return {
+      status: 'rejected',
+      granted: false,
+      reason: 'order_already_settled_different_charge',
+      order,
+      ledger: ledgerRow,
+    };
+  }
+
+  const raceRefund = await db
+    .select()
+    .from(gbStarsLedger)
+    .where(eq(gbStarsLedger.eventKey, refundEventKey(chargeId)))
+    .get();
+  if (raceRefund) {
+    await db
+      .update(gbStarsLedger)
+      .set({ grantState: 'superseded_by_refund', updatedAt: now() })
+      .where(and(eq(gbStarsLedger.eventKey, sKey), eq(gbStarsLedger.grantState, 'pending')))
+      .run();
+    return { status: 'superseded_by_refund', granted: false, order: settledOrder, ledger: ledgerRow };
+  }
+
+  if (typeof onSettle === 'function') {
+    try {
+      await onSettle({
+        order: settledOrder,
+        ledger: ledgerRow,
+        telegramUserId,
+        sku: settledOrder.sku,
+        orderId: settledOrder.orderId,
+        telegramPaymentChargeId: chargeId,
+        amountStars,
+        isRecurring,
+        isFirstRecurring,
+        subscriptionExpirationDate,
+        nowSec: now(),
+      });
+    } catch (err) {
+      await db
+        .update(gbStarsLedger)
+        .set({
+          lastError: err?.message || String(err),
+          updatedAt: now(),
+        })
+        .where(and(eq(gbStarsLedger.eventKey, sKey), eq(gbStarsLedger.grantState, 'pending')))
+        .run();
+      throw err;
+    }
+  }
+
+  const appliedAt = now();
+  const appliedRows = await db
+    .update(gbStarsLedger)
+    .set({
+      grantState: 'applied',
+      appliedAt,
+      lastError: null,
+      updatedAt: appliedAt,
+    })
+    .where(and(eq(gbStarsLedger.eventKey, sKey), eq(gbStarsLedger.grantState, 'pending')))
+    .returning()
+    .run();
+
+  return {
+    status: repaired ? 'repaired' : 'settled',
+    granted: true,
+    order: settledOrder,
+    ledger: appliedRows[0] ?? ledgerRow,
+  };
+}
+
+/**
  * Process an incoming Telegram `message.successful_payment` update.
  * Enforces `XTR` currency, charge ID idempotency, scoped `(orderId, telegramUserId)` and
  * price match, out-of-order refund precedence, and repairable single-statement grant state.
  * Never grants before durable settlement writes succeed.
+ * Downstream `onSettle` callbacks must be idempotent and safe under concurrent/replay delivery.
  *
  * @param {Object} message - Telegram `Message` object containing `successful_payment`.
  * @param {Object} [options]
@@ -253,126 +459,35 @@ export async function handleSuccessfulPayment(
     repaired = true;
   }
 
-  // Transition order to settled (for initial / one-time payments).
-  let settledOrder = order;
-  if (!isRenewal && order.status !== 'settled') {
-    const updatedOrders = await db
-      .update(gbStarsOrders)
-      .set({
-        status: 'settled',
-        telegramPaymentChargeId: chargeId,
-        providerPaymentChargeId: sp.provider_payment_charge_id ?? null,
-        settledAt: nowSec,
-        updatedAt: nowSec,
-      })
-      .where(
-        and(
-          eq(gbStarsOrders.orderId, order.orderId),
-          eq(gbStarsOrders.telegramUserId, fromUserId),
-          inArray(gbStarsOrders.status, SETTLEABLE_ORDER_STATUSES),
-        ),
-      )
-      .returning()
-      .run();
-
-    if (updatedOrders && updatedOrders.length > 0) {
-      settledOrder = updatedOrders[0];
-    } else {
-      const refreshed = await db
-        .select()
-        .from(gbStarsOrders)
-        .where(eq(gbStarsOrders.orderId, order.orderId))
-        .get();
-
-      if (refreshed?.status === 'refunded') {
-        await db
-          .update(gbStarsLedger)
-          .set({ grantState: 'superseded_by_refund', updatedAt: now() })
-          .where(and(eq(gbStarsLedger.eventKey, sKey), eq(gbStarsLedger.grantState, 'pending')))
-          .run();
-        return { status: 'superseded_by_refund', granted: false, order: refreshed, ledger: ledgerRow };
-      }
-
-      if (!(refreshed?.status === 'settled' && refreshed?.telegramPaymentChargeId === chargeId)) {
-        return { status: 'rejected', granted: false, reason: 'order_state_ineligible', order: refreshed };
-      }
-      settledOrder = refreshed;
-    }
-  }
-
-  // Re-check refund right before invoking downstream grants.
-  const raceRefund = await db
-    .select()
-    .from(gbStarsLedger)
-    .where(eq(gbStarsLedger.eventKey, refundEventKey(chargeId)))
-    .get();
-  if (raceRefund) {
-    await db
-      .update(gbStarsLedger)
-      .set({ grantState: 'superseded_by_refund', updatedAt: now() })
-      .where(and(eq(gbStarsLedger.eventKey, sKey), eq(gbStarsLedger.grantState, 'pending')))
-      .run();
-    return { status: 'superseded_by_refund', granted: false, order: settledOrder, ledger: ledgerRow };
-  }
-
-  if (typeof onSettle === 'function') {
-    try {
-      await onSettle({
-        order: settledOrder,
-        ledger: ledgerRow,
-        telegramUserId: fromUserId,
-        sku: settledOrder.sku,
-        orderId: settledOrder.orderId,
-        telegramPaymentChargeId: chargeId,
-        amountStars: sp.total_amount,
-        isRecurring,
-        isFirstRecurring,
-        subscriptionExpirationDate,
-        nowSec,
-      });
-    } catch (err) {
-      await db
-        .update(gbStarsLedger)
-        .set({
-          lastError: err?.message || String(err),
-          updatedAt: now(),
-        })
-        .where(and(eq(gbStarsLedger.eventKey, sKey), eq(gbStarsLedger.grantState, 'pending')))
-        .run();
-      throw err;
-    }
-  }
-
-  const appliedAt = now();
-  const appliedRows = await db
-    .update(gbStarsLedger)
-    .set({
-      grantState: 'applied',
-      appliedAt,
-      lastError: null,
-      updatedAt: appliedAt,
-    })
-    .where(and(eq(gbStarsLedger.eventKey, sKey), eq(gbStarsLedger.grantState, 'pending')))
-    .returning()
-    .run();
-
-  return {
-    status: repaired ? 'repaired' : 'settled',
-    granted: true,
-    order: settledOrder,
-    ledger: appliedRows[0] ?? ledgerRow,
-  };
+  return completeSettlementGrant({
+    order,
+    ledgerRow,
+    chargeId,
+    providerPaymentChargeId: sp.provider_payment_charge_id ?? null,
+    amountStars: sp.total_amount,
+    isRecurring,
+    isFirstRecurring,
+    subscriptionExpirationDate,
+    telegramUserId: fromUserId,
+    onSettle,
+    repaired,
+    now,
+    db,
+  });
 }
 
 /**
  * Repair pending settlements left behind by partial write failures after settlement was recorded.
+ * Enforces canonical accepted order charge plus matching identity, amount, and recurring flags.
+ * True failed order CAS is recovered by rerunning the common settlement pipeline; mismatched
+ * rejected / different-charge rows fail closed with actionable reconciliation errors.
  *
  * @param {Object} params
  * @param {Function} params.onSettle
  * @param {number} [params.limit=50]
  * @param {() => number} [params.now]
  * @param {typeof sdkDb} [params.db]
- * @returns {Promise<{ processed: number, repaired: number, superseded: number, failed: Array<{ chargeId: string, error: string }> }>}
+ * @returns {Promise<{ processed: number, repaired: number, superseded: number, rejected: number, failed: Array<{ chargeId: string, error: string }> }>}
  */
 export async function reconcilePendingSettlements({
   onSettle,
@@ -393,6 +508,7 @@ export async function reconcilePendingSettlements({
 
   let repaired = 0;
   let superseded = 0;
+  let rejected = 0;
   const failed = [];
 
   for (const row of pendingRows) {
@@ -416,38 +532,57 @@ export async function reconcilePendingSettlements({
       ? await db.select().from(gbStarsOrders).where(eq(gbStarsOrders.orderId, row.orderId)).get()
       : null;
 
-    if (!order || order.status === 'refunded') {
+    const mismatchReason = validatePendingSettlementAgainstOrder(row, order);
+    if (mismatchReason) {
       await db
         .update(gbStarsLedger)
-        .set({ grantState: 'superseded_by_refund', updatedAt: now() })
+        .set({
+          grantState: mismatchReason === 'order_refunded' ? 'superseded_by_refund' : 'rejected',
+          lastError: mismatchReason,
+          updatedAt: now(),
+        })
         .where(and(eq(gbStarsLedger.eventKey, row.eventKey), eq(gbStarsLedger.grantState, 'pending')))
         .run();
-      superseded += 1;
+      if (mismatchReason === 'order_refunded') {
+        superseded += 1;
+      } else {
+        rejected += 1;
+        failed.push({
+          chargeId: row.telegramPaymentChargeId,
+          error: `fail_closed:${mismatchReason}`,
+        });
+      }
       continue;
     }
 
     try {
-      await onSettle({
+      const result = await completeSettlementGrant({
         order,
-        ledger: row,
-        telegramUserId: row.telegramUserId,
-        sku: order.sku,
-        orderId: order.orderId,
-        telegramPaymentChargeId: row.telegramPaymentChargeId,
+        ledgerRow: row,
+        chargeId: row.telegramPaymentChargeId,
+        providerPaymentChargeId: row.providerPaymentChargeId ?? null,
         amountStars: row.amountStars,
         isRecurring: Boolean(row.isRecurring),
         isFirstRecurring: Boolean(row.isFirstRecurring),
         subscriptionExpirationDate: row.subscriptionExpirationDate ?? null,
-        nowSec: now(),
+        telegramUserId: row.telegramUserId,
+        onSettle,
+        repaired: true,
+        now,
+        db,
       });
 
-      const appliedAt = now();
-      await db
-        .update(gbStarsLedger)
-        .set({ grantState: 'applied', appliedAt, lastError: null, updatedAt: appliedAt })
-        .where(and(eq(gbStarsLedger.eventKey, row.eventKey), eq(gbStarsLedger.grantState, 'pending')))
-        .run();
-      repaired += 1;
+      if (result.status === 'repaired' || result.status === 'settled') {
+        repaired += 1;
+      } else if (result.status === 'superseded_by_refund') {
+        superseded += 1;
+      } else if (result.status === 'rejected') {
+        rejected += 1;
+        failed.push({
+          chargeId: row.telegramPaymentChargeId,
+          error: `fail_closed:${result.reason || 'rejected'}`,
+        });
+      }
     } catch (err) {
       await db
         .update(gbStarsLedger)
@@ -458,7 +593,7 @@ export async function reconcilePendingSettlements({
     }
   }
 
-  return { processed: pendingRows.length, repaired, superseded, failed };
+  return { processed: pendingRows.length, repaired, superseded, rejected, failed };
 }
 
 /**

@@ -3,13 +3,13 @@
   "name": "Stars pre-checkout gate and Mini App bridge",
   "description": "Enforces Telegram's 10-second pre-checkout validation deadline, verified Mini App invoice RPC, and non-authoritative browser openInvoice helper.",
   "category": "payments",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "dependencies": ["stars-catalog-orders"],
   "integration": [
-    "Pre-checkout handler wiring (`tgcloud/handlers/pre_checkout_query.js`): `import { handlePreCheckoutQuery } from '../lib/gramblocks/stars_checkout.js'; export default async function (query) { return handlePreCheckoutQuery(query, { catalog }); }`.",
-    "Mini App endpoint wiring: call `configureStarsCheckout({ catalog })` during initialization before `gramblocks_stars_checkout` handles `Telegram.WebApp.Serverless.call('gramblocks_stars_checkout', { sku, idempotencyKey })`.",
+    "Pre-checkout handler wiring (`tgcloud/handlers/pre_checkout_query.js`): `import { handlePreCheckoutQuery } from '../lib/gramblocks/stars_checkout.js'; export default async function (query) { return handlePreCheckoutQuery(query, { catalog }); }` — always pass the app-owned catalog on every invocation.",
+    "Mini App endpoint wiring: prefer a direct import of the app catalog on every RPC call — `export default (input, ctx) => handleCheckoutEndpoint(input, ctx, { catalog })`. `configureStarsCheckout({ catalog })` is same-isolate convenience only (tests/demos) and is not ready without that explicit initialize across Serverless isolates.",
     "Frontend wiring: import `startStarsCheckout` from `gramblocks-web/stars-checkout.js`. When `uiStatus === 'paid'` or `'pending'`, `settled` remains `false` and `awaitingSettlement` is `true` — poll `stars-entitlements` instead of granting access from the client callback.",
-    "Timeout & duplicate handling: `handlePreCheckoutQuery` enforces an 8000 ms default budget inside Telegram's hard 10-second `BOT_PRECHECKOUT_TIMEOUT` window, rejecting expired or mismatched queries via `answerPreCheckoutQuery({ ok: false })`. Already-settled or refunded orders are rejected to avoid double charges.",
+    "Timeout & double-charge handling: `handlePreCheckoutQuery` enforces an 8000 ms default budget inside Telegram's hard 10-second `BOT_PRECHECKOUT_TIMEOUT` window and stores an immutable `preCheckoutQueryId`. Same-query replays are allowed; a distinct query ID on the same order is rejected. If `answerPreCheckoutQuery` outcome is unknown, create a fresh order only after receipt reconciliation.",
     "Support & reconciliation boundary: `pre_checkout_query` only authorizes Telegram to debit Stars; it never grants digital goods. Actual fulfillment happens solely in `stars-settlement-ledger`."
   ],
   "sources": [

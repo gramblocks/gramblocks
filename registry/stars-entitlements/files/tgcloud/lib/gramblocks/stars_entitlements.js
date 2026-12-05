@@ -1,12 +1,11 @@
 import { db as sdkDb } from 'sdk';
-import { and, desc, eq, isNotNull, ne, or, sql } from 'sdk/db';
+import { and, desc, eq } from 'sdk/db';
 import {
   StarsOrderError,
   assertTelegramUserId,
   defaultNowSeconds,
 } from './stars_orders.js';
 import { refundEventKey, settlementEventKey } from './stars_settlement.js';
-import { gbStarsLedger } from './stars_settlement_schema.js';
 import { gbStarsEntitlements } from './stars_entitlements_schema.js';
 
 export { gbStarsEntitlements };
@@ -21,32 +20,62 @@ export function buildEntitlementKey(telegramUserId, entitlementId) {
 }
 
 /**
+ * Map raw SQLite / `db.run` snake_case rows (or query-builder camelCase) to the entitlement shape.
+ * @param {Record<string, any> | null | undefined} row
+ */
+function normalizeEntitlementRow(row) {
+  if (!row) return null;
+  if (row.entitlementKey !== undefined) return row;
+  return {
+    entitlementKey: row.entitlement_key,
+    telegramUserId: row.telegram_user_id,
+    entitlementId: row.entitlement_id,
+    sourceChargeId: row.source_charge_id,
+    sourceOrderId: row.source_order_id,
+    status: row.status,
+    grantedAt: row.granted_at,
+    expiresAt: row.expires_at ?? null,
+    revokedAt: row.revoked_at ?? null,
+    revokeReason: row.revoke_reason ?? null,
+    updatedAt: row.updated_at,
+  };
+}
+
+/**
  * Compute read-model entitlement projection with effective expiration state.
  * @param {Record<string, any>} row
  * @param {number} nowSec
  */
 function projectEntitlement(row, nowSec) {
-  const isExpired = row.expiresAt !== null && row.expiresAt !== undefined && row.expiresAt <= nowSec;
-  const isActive = row.status === 'active' && !isExpired;
+  const normalized = normalizeEntitlementRow(row);
+  const isExpired =
+    normalized.expiresAt !== null &&
+    normalized.expiresAt !== undefined &&
+    normalized.expiresAt <= nowSec;
+  const isActive = normalized.status === 'active' && !isExpired;
   return {
-    entitlementKey: row.entitlementKey,
-    telegramUserId: row.telegramUserId,
-    entitlementId: row.entitlementId,
-    sourceChargeId: row.sourceChargeId,
-    sourceOrderId: row.sourceOrderId,
-    status: row.status === 'active' && isExpired ? 'expired' : row.status,
+    entitlementKey: normalized.entitlementKey,
+    telegramUserId: normalized.telegramUserId,
+    entitlementId: normalized.entitlementId,
+    sourceChargeId: normalized.sourceChargeId,
+    sourceOrderId: normalized.sourceOrderId,
+    status: normalized.status === 'active' && isExpired ? 'expired' : normalized.status,
     isActive,
-    grantedAt: row.grantedAt,
-    expiresAt: row.expiresAt ?? null,
-    revokedAt: row.revokedAt ?? null,
-    revokeReason: row.revokeReason ?? null,
-    updatedAt: row.updatedAt,
+    grantedAt: normalized.grantedAt,
+    expiresAt: normalized.expiresAt ?? null,
+    revokedAt: normalized.revokedAt ?? null,
+    revokeReason: normalized.revokeReason ?? null,
+    updatedAt: normalized.updatedAt,
   };
 }
 
 /**
  * Grant or extend an entitlement ONLY when backed by a settled, non-refunded
  * ledger record for the same `(telegramUserId, sourceOrderId, sourceChargeId)`.
+ *
+ * Uses a single parameterized `db.run` `INSERT…SELECT…ON CONFLICT…WHERE RETURNING`
+ * so the refund/settlement check is atomic with the grant (especially expiry monotonicity).
+ * Avoids undocumented query-builder `setWhere` from `@grammyjs/tgcloud` types.
  *
  * @param {Object} params
  * @param {number} params.telegramUserId
@@ -80,20 +109,98 @@ export async function grantEntitlement({
   if (expiresAt !== null && (!Number.isSafeInteger(expiresAt) || expiresAt <= 0)) {
     throw new StarsOrderError('INVALID_EXPIRES_AT', 'expiresAt must be null or a positive Unix timestamp');
   }
+  if (typeof db?.run !== 'function') {
+    throw new StarsOrderError('DB_RUN_REQUIRED', 'grantEntitlement requires sdk db.run');
+  }
 
-  // Enforce "no successful grants before settlement" invariant at the entitlement boundary.
-  const settlement = await db
-    .select()
-    .from(gbStarsLedger)
-    .where(eq(gbStarsLedger.eventKey, settlementEventKey(sourceChargeId)))
-    .get();
+  const nowSec = now();
+  const key = buildEntitlementKey(userId, entitlementId);
+  const settlementKey = settlementEventKey(sourceChargeId);
+  const refundKey = refundEventKey(sourceChargeId);
+
+  const result = await db.run(
+    `INSERT INTO "gb_stars_entitlements" (
+       "entitlement_key", "telegram_user_id", "entitlement_id", "source_charge_id", "source_order_id",
+       "status", "granted_at", "expires_at", "revoked_at", "revoke_reason", "updated_at"
+     )
+     SELECT
+       :key, :userId, :entitlementId, :sourceChargeId, :sourceOrderId,
+       'active', :nowSec, :expiresAt, NULL, NULL, :nowSec
+     WHERE EXISTS (
+       SELECT 1 FROM "gb_stars_ledger"
+       WHERE "event_key" = :settlementKey
+         AND "telegram_user_id" = :userId
+         AND "order_id" = :sourceOrderId
+         AND "grant_state" NOT IN ('rejected', 'superseded_by_refund')
+     )
+     AND NOT EXISTS (
+       SELECT 1 FROM "gb_stars_ledger"
+       WHERE "event_key" = :refundKey
+     )
+     ON CONFLICT("entitlement_key") DO UPDATE SET
+       "source_charge_id" = excluded."source_charge_id",
+       "source_order_id" = excluded."source_order_id",
+       "status" = 'active',
+       "expires_at" = excluded."expires_at",
+       "revoked_at" = NULL,
+       "revoke_reason" = NULL,
+       "updated_at" = excluded."updated_at"
+     WHERE "gb_stars_entitlements"."source_charge_id" != excluded."source_charge_id"
+       AND (
+         "gb_stars_entitlements"."status" != 'active'
+         OR excluded."expires_at" IS NULL
+         OR (
+           "gb_stars_entitlements"."expires_at" IS NOT NULL
+           AND excluded."expires_at" >= "gb_stars_entitlements"."expires_at"
+         )
+       )
+     RETURNING *`,
+    {
+      ':key': key,
+      ':userId': userId,
+      ':entitlementId': entitlementId,
+      ':sourceChargeId': sourceChargeId,
+      ':sourceOrderId': sourceOrderId,
+      ':nowSec': nowSec,
+      ':expiresAt': expiresAt,
+      ':settlementKey': settlementKey,
+      ':refundKey': refundKey,
+    },
+  );
+
+  if (result.rows && result.rows.length > 0) {
+    return {
+      granted: true,
+      duplicate: false,
+      entitlement: projectEntitlement(result.rows[0], nowSec),
+    };
+  }
+
+  // Insert suppressed: either unsettled/refunded (atomic WHERE) or monotonic/duplicate no-op.
+  if (typeof db.get !== 'function') {
+    throw new StarsOrderError('DB_GET_REQUIRED', 'grantEntitlement requires sdk db.get after a suppressed upsert');
+  }
+
+  const settlement = await db.get(
+    `SELECT "event_key", "telegram_user_id", "order_id", "grant_state"
+     FROM "gb_stars_ledger" WHERE "event_key" = :settlementKey`,
+    { ':settlementKey': settlementKey },
+  );
+
+  const settlementNorm = settlement
+    ? {
+        telegramUserId: settlement.telegram_user_id ?? settlement.telegramUserId,
+        orderId: settlement.order_id ?? settlement.orderId,
+        grantState: settlement.grant_state ?? settlement.grantState,
+      }
+    : null;
 
   if (
-    !settlement ||
-    settlement.telegramUserId !== userId ||
-    settlement.orderId !== sourceOrderId ||
-    settlement.grantState === 'rejected' ||
-    settlement.grantState === 'superseded_by_refund'
+    !settlementNorm ||
+    settlementNorm.telegramUserId !== userId ||
+    settlementNorm.orderId !== sourceOrderId ||
+    settlementNorm.grantState === 'rejected' ||
+    settlementNorm.grantState === 'superseded_by_refund'
   ) {
     throw new StarsOrderError(
       'UNSETTLED_GRANT_FORBIDDEN',
@@ -101,11 +208,10 @@ export async function grantEntitlement({
     );
   }
 
-  const refundRow = await db
-    .select()
-    .from(gbStarsLedger)
-    .where(eq(gbStarsLedger.eventKey, refundEventKey(sourceChargeId)))
-    .get();
+  const refundRow = await db.get(
+    `SELECT "event_key" FROM "gb_stars_ledger" WHERE "event_key" = :refundKey`,
+    { ':refundKey': refundKey },
+  );
 
   if (refundRow) {
     throw new StarsOrderError(
@@ -114,67 +220,14 @@ export async function grantEntitlement({
     );
   }
 
-  const nowSec = now();
-  const key = buildEntitlementKey(userId, entitlementId);
-
-  const upserted = await db
-    .insert(gbStarsEntitlements)
-    .values({
-      entitlementKey: key,
-      telegramUserId: userId,
-      entitlementId,
-      sourceChargeId,
-      sourceOrderId,
-      status: 'active',
-      grantedAt: nowSec,
-      expiresAt,
-      revokedAt: null,
-      revokeReason: null,
-      updatedAt: nowSec,
-    })
-    .onConflictDoUpdate({
-      target: gbStarsEntitlements.entitlementKey,
-      set: {
-        sourceChargeId,
-        sourceOrderId,
-        status: 'active',
-        expiresAt,
-        revokedAt: null,
-        revokeReason: null,
-        updatedAt: nowSec,
-      },
-      setWhere: and(
-        ne(gbStarsEntitlements.sourceChargeId, sourceChargeId),
-        or(
-          ne(gbStarsEntitlements.status, 'active'),
-          sql`excluded.expires_at IS NULL`,
-          and(
-            isNotNull(gbStarsEntitlements.expiresAt),
-            sql`excluded.expires_at >= ${gbStarsEntitlements.expiresAt}`,
-          ),
-        ),
-      ),
-    })
-    .returning()
-    .run();
-
-  if (!upserted || upserted.length === 0) {
-    const existing = await db
-      .select()
-      .from(gbStarsEntitlements)
-      .where(eq(gbStarsEntitlements.entitlementKey, key))
-      .get();
-    return {
-      granted: false,
-      duplicate: true,
-      entitlement: projectEntitlement(existing, nowSec),
-    };
-  }
+  const existing = normalizeEntitlementRow(
+    await db.get(`SELECT * FROM "gb_stars_entitlements" WHERE "entitlement_key" = :key`, { ':key': key }),
+  );
 
   return {
-    granted: true,
-    duplicate: false,
-    entitlement: projectEntitlement(upserted[0], nowSec),
+    granted: false,
+    duplicate: true,
+    entitlement: projectEntitlement(existing, nowSec),
   };
 }
 
