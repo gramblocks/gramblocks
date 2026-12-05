@@ -9,7 +9,8 @@
     "Install admin-acl and html-format first.",
     "Copy tgcloud/lib/gramblocks/operator-publish.js and operator-publish-schema.js; re-export gbPublishedPosts from tgcloud/schema.js and migrate.",
     "In an operator command or admin Mini App endpoint after validating actor identity: const res = await publishOrUpdatePost({ db, apiInjected, targetChatId: channelId, publishKey: 'release-v1', text, format: 'plain', actorId: user.id, actorValidated: true, allowPublish: true });",
-    "Repeating with the same publishKey and content deduplicates without reposting; changing text edits the existing message_id in place."
+    "Repeating with the same publishKey and content deduplicates without reposting; changing text edits the existing message_id in place.",
+    "A 4xx BotApiError.code releases the claim. Any other send result stays publishing or outcome_unknown and is not sent again. After the attempt has stopped, call reconcilePublishedPost({ db, apiInjected, targetChatId, publishKey, actorId, actorValidated: true, allowReconcile: true, resolution: 'delivered', messageId }) or resolution 'not_delivered'. Pass confirmStuckClaim only for a dead publishing row. Reconciliation never sends, edits, or deletes."
   ],
   "sources": [
     "https://core.telegram.org/bots/api#sendmessage",

@@ -987,7 +987,12 @@ describe("operator-publish", () => {
       sendMessage: async () => {
         if (failNextSend) {
           failNextSend = false;
-          throw Object.assign(new Error("Bad Gateway"), { error_code: 502, description: "Bad Gateway" });
+          // Known refusal (BotApiError.code 400) releases the claim. A 5xx stays unresolved.
+          throw Object.assign(new Error("Bad Request: chat not found"), {
+            name: "BotApiError",
+            code: 400,
+            description: "Bad Request: chat not found",
+          });
         }
         return { message_id: ++nextMessageId };
       },

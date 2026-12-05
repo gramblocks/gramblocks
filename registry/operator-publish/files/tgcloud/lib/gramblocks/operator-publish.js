@@ -6,6 +6,11 @@
  * broadcasts on webhook/button retries and editing existing posts in place when
  * content changes.
  *
+ * A 4xx Bot API refusal (SDK `BotApiError.code` or raw `error_code`) releases
+ * the claim. Any other send result is ambiguous: the row stays `publishing`
+ * or moves to `outcome_unknown` and is not sent again until
+ * `reconcilePublishedPost`. That reconciliation never calls send, edit, or delete.
+ *
  * @see https://core.telegram.org/bots/api#sendmessage
  * @see https://core.telegram.org/bots/api#editmessagetext
  */
@@ -203,8 +208,12 @@ export async function publishOrUpdatePost(options) {
     { ":chat_id": targetChatId, ":thread_key": threadKey, ":key": publishKey },
   );
 
-  if (existing && existing.status === "publishing") {
-    return { ok: false, reason: "publish_in_progress" };
+  if (existing && (existing.status === "publishing" || existing.status === "outcome_unknown")) {
+    return {
+      ok: false,
+      reason: existing.status === "outcome_unknown" ? "outcome_unknown" : "publish_in_progress",
+      ambiguous: existing.status === "outcome_unknown",
+    };
   }
 
   if (existing && existing.status === "active") {
@@ -237,16 +246,21 @@ export async function publishOrUpdatePost(options) {
     try {
       await apiInjected("editMessageText", editParams);
     } catch (error) {
-      const err = /** @type {{ description?: string, message?: string, error_code?: number }} */ (
-        error || {}
-      );
-      if (/message is not modified/i.test(String(err.description || err.message || ""))) {
-        await db.run(
+      const current = await readPostById(db, Number(existing.id));
+      if (current && current.status === "retracted") {
+        return { ok: false, reason: "retracted", preserved: true, publishKey };
+      }
+      const failure = classifyPublishFailure(error);
+      if (/message is not modified/i.test(failure.description)) {
+        const noted = await db.run(
           `UPDATE gb_published_posts
            SET content_hash = :hash, publisher_user_id = :actor, updated_at = :now
-           WHERE id = :id`,
+           WHERE id = :id AND status = 'active'`,
           { ":hash": contentHash, ":actor": actorId, ":now": now, ":id": Number(existing.id) },
         );
+        if (noted.rowsAffected === 0) {
+          return preservedFinalState(await readPostById(db, Number(existing.id)), publishKey);
+        }
         return {
           ok: true,
           action: "deduplicated",
@@ -256,19 +270,18 @@ export async function publishOrUpdatePost(options) {
           contentHash,
         };
       }
-      return {
-        ok: false,
-        reason: err.description || err.message || "edit_failed",
-        error_code: err.error_code,
-      };
+      return failureResult(failure.description || "edit_failed", failure);
     }
 
-    await db.run(
+    const editedRow = await db.run(
       `UPDATE gb_published_posts
        SET content_hash = :hash, publisher_user_id = :actor, updated_at = :now
-       WHERE id = :id`,
+       WHERE id = :id AND status = 'active'`,
       { ":hash": contentHash, ":actor": actorId, ":now": now, ":id": Number(existing.id) },
     );
+    if (editedRow.rowsAffected === 0) {
+      return preservedFinalState(await readPostById(db, Number(existing.id)), publishKey);
+    }
 
     return {
       ok: true,
@@ -335,28 +348,45 @@ export async function publishOrUpdatePost(options) {
   try {
     sent = /** @type {{ message_id?: number }} */ (await apiInjected("sendMessage", sendParams));
   } catch (error) {
-    await rollbackClaim(db, claimId, prevStatus, existing, now);
-    const err = /** @type {{ description?: string, message?: string, error_code?: number }} */ (
-      error || {}
-    );
+    const failure = classifyPublishFailure(error);
+    if (failure.knownRefusal) {
+      await rollbackClaim(db, claimId, prevStatus, existing, now);
+      return failureResult(failure.description || "send_failed", failure);
+    }
+    await markOutcomeUnknown(db, claimId, now);
     return {
       ok: false,
-      reason: err.description || err.message || "send_failed",
-      error_code: err.error_code,
+      reason: "outcome_unknown",
+      ambiguous: true,
+      ...(failure.code != null ? { error_code: failure.code } : {}),
     };
   }
 
   if (!sent || !Number.isInteger(sent.message_id)) {
-    await rollbackClaim(db, claimId, prevStatus, existing, now);
-    return { ok: false, reason: "invalid_send_response" };
+    await markOutcomeUnknown(db, claimId, now);
+    return { ok: false, reason: "outcome_unknown", ambiguous: true };
   }
 
-  await db.run(
-    `UPDATE gb_published_posts
-     SET message_id = :msg_id, status = 'active', published_at = :now, updated_at = :now
-     WHERE id = :id`,
-    { ":msg_id": sent.message_id, ":now": now, ":id": claimId },
-  );
+  let finalized;
+  try {
+    finalized = await db.run(
+      `UPDATE gb_published_posts
+       SET message_id = :msg_id, status = 'active', published_at = :now, updated_at = :now
+       WHERE id = :id AND status = 'publishing'`,
+      { ":msg_id": sent.message_id, ":now": now, ":id": claimId },
+    );
+  } catch {
+    // The send already happened. Leave the claim for reconcilePublishedPost.
+    return {
+      ok: false,
+      reason: "outcome_unknown",
+      ambiguous: true,
+      messageId: sent.message_id,
+    };
+  }
+  if (finalized.rowsAffected === 0) {
+    return preservedFinalState(await readPostById(db, claimId), publishKey);
+  }
 
   return {
     ok: true,
@@ -438,12 +468,185 @@ export async function retractPublishedPost(options) {
     };
   }
 
-  await db.run(
-    `UPDATE gb_published_posts SET status = 'retracted', updated_at = :now WHERE id = :id`,
+  const retracted = await db.run(
+    `UPDATE gb_published_posts
+     SET status = 'retracted', updated_at = :now
+     WHERE id = :id AND status = 'active'`,
     { ":now": now, ":id": Number(existing.id) },
   );
+  if (retracted.rowsAffected === 0) {
+    const current = await readPostById(db, Number(existing.id));
+    if (current && current.status === "retracted") {
+      return { ok: true, retracted: true, preserved: true, messageId: Number(existing.message_id) };
+    }
+    return { ok: false, reason: "not_found", preserved: true };
+  }
 
   return { ok: true, retracted: true, messageId: Number(existing.message_id) };
+}
+
+/**
+ * Record a verified outcome for a stuck publish claim.
+ *
+ * Never calls sendMessage, editMessageText, or deleteMessage. `getChatMember`
+ * runs only for the same admin-acl gate as publish. `publishing` may still be
+ * in flight, so `confirmStuckClaim` is required. `outcome_unknown` means the
+ * attempt already finished without a definite 4xx refusal.
+ *
+ * Residual: this does not ask Telegram whether the message exists. A wrong
+ * `not_delivered` lets a later publish send a new copy. Reconcile a `publishing`
+ * row only after that attempt has stopped. A republish claim overwrites
+ * `content_hash` before the send; restoring `retracted` keeps the previous
+ * `message_id` but not the previous hash. An edit that reached Telegram before
+ * a concurrent retract can leave the deleted message briefly updated; the row
+ * stays retracted.
+ *
+ * @param {object} options
+ * @param {SdkDb} options.db
+ * @param {(method: string, params: object) => Promise<unknown>} options.apiInjected
+ * @param {number} options.targetChatId
+ * @param {number | null} [options.messageThreadId=null]
+ * @param {string} options.publishKey
+ * @param {number} options.actorId
+ * @param {boolean} [options.actorValidated=false]
+ * @param {boolean} [options.allowReconcile=false]
+ * @param {boolean} [options.confirmStuckClaim=false]
+ * @param {'delivered' | 'not_delivered'} options.resolution
+ * @param {number} [options.messageId] Required when resolution is delivered.
+ * @param {AdminPermission[]} [options.requiredPermissions=['can_post_messages']]
+ * @param {number} [options.now]
+ */
+export async function reconcilePublishedPost(options) {
+  const {
+    db,
+    apiInjected,
+    targetChatId,
+    messageThreadId = null,
+    publishKey,
+    actorId,
+    actorValidated = false,
+    allowReconcile = false,
+    confirmStuckClaim = false,
+    resolution,
+    messageId,
+    requiredPermissions = ["can_post_messages"],
+    now = Date.now(),
+  } = options || {};
+
+  assertDb(db);
+  if (typeof apiInjected !== "function") return { ok: false, reason: "missing_api" };
+  if (!allowReconcile) return { ok: false, reason: "reconcile_not_enabled" };
+  if (!actorValidated) return { ok: false, reason: "actor_not_validated" };
+  if (!Number.isInteger(targetChatId)) return { ok: false, reason: "invalid_target_chat" };
+  if (typeof publishKey !== "string" || !/^[A-Za-z0-9._:-]{1,128}$/.test(publishKey)) {
+    return { ok: false, reason: "invalid_publish_key" };
+  }
+  const threadKey = messageThreadId == null ? 0 : messageThreadId;
+  if (!Number.isInteger(threadKey) || threadKey < 0) {
+    return { ok: false, reason: "invalid_thread_id" };
+  }
+  if (resolution !== "delivered" && resolution !== "not_delivered") {
+    return { ok: false, reason: "invalid_resolution" };
+  }
+  if (resolution === "delivered" && (!Number.isSafeInteger(messageId) || messageId <= 0)) {
+    return { ok: false, reason: "invalid_message_id" };
+  }
+
+  const access = await checkAdminAccess({
+    apiInjected,
+    chatId: targetChatId,
+    userId: actorId,
+    required: requiredPermissions,
+  });
+  if (!access.allowed) {
+    return { ok: false, reason: access.reason || "forbidden" };
+  }
+
+  const existing = await db.get(
+    `SELECT id, message_id, status FROM gb_published_posts
+     WHERE target_chat_id = :chat_id AND thread_key = :thread_key AND publish_key = :key`,
+    { ":chat_id": targetChatId, ":thread_key": threadKey, ":key": publishKey },
+  );
+  if (!existing) return { ok: false, reason: "not_found" };
+  if (existing.status === "retracted") {
+    return { ok: false, reason: "retracted", preserved: true, publishKey };
+  }
+  if (existing.status === "active") {
+    return {
+      ok: false,
+      reason: "already_active",
+      preserved: true,
+      publishKey,
+      messageId: Number(existing.message_id),
+    };
+  }
+  if (existing.status !== "publishing" && existing.status !== "outcome_unknown") {
+    return { ok: false, reason: "not_reconcilable", preserved: true, publishKey };
+  }
+  if (existing.status === "publishing" && confirmStuckClaim !== true) {
+    return { ok: false, reason: "publish_in_progress", publishKey };
+  }
+
+  const claimId = Number(existing.id);
+  if (resolution === "delivered") {
+    const updated = await db.run(
+      `UPDATE gb_published_posts
+       SET message_id = :msg_id, status = 'active', published_at = :now, updated_at = :now
+       WHERE id = :id AND status IN ('publishing', 'outcome_unknown')`,
+      { ":msg_id": messageId, ":now": now, ":id": claimId },
+    );
+    if (updated.rowsAffected === 0) {
+      return preservedFinalState(await readPostById(db, claimId), publishKey);
+    }
+    return {
+      ok: true,
+      reconciled: true,
+      sent: false,
+      resolution: "delivered",
+      action: "confirmed",
+      messageId,
+      publishKey,
+    };
+  }
+
+  const priorMessageId = Number(existing.message_id);
+  if (priorMessageId > 0) {
+    const restored = await db.run(
+      `UPDATE gb_published_posts
+       SET status = 'retracted', updated_at = :now
+       WHERE id = :id AND status IN ('publishing', 'outcome_unknown')`,
+      { ":now": now, ":id": claimId },
+    );
+    if (restored.rowsAffected === 0) {
+      return preservedFinalState(await readPostById(db, claimId), publishKey);
+    }
+    return {
+      ok: true,
+      reconciled: true,
+      sent: false,
+      resolution: "not_delivered",
+      action: "restored_retracted",
+      messageId: priorMessageId,
+      publishKey,
+    };
+  }
+
+  const removed = await db.run(
+    `DELETE FROM gb_published_posts
+     WHERE id = :id AND status IN ('publishing', 'outcome_unknown')`,
+    { ":id": claimId },
+  );
+  if (removed.rowsAffected === 0) {
+    return preservedFinalState(await readPostById(db, claimId), publishKey);
+  }
+  return {
+    ok: true,
+    reconciled: true,
+    sent: false,
+    resolution: "not_delivered",
+    action: "released",
+    publishKey,
+  };
 }
 
 /**
@@ -467,6 +670,90 @@ async function rollbackClaim(db, claimId, prevStatus, existing, now) {
       { ":id": claimId },
     );
   }
+}
+
+/**
+ * @param {unknown} error
+ * @returns {{ code: number | null, description: string, knownRefusal: boolean }}
+ */
+function classifyPublishFailure(error) {
+  const err = error && typeof error === "object" ? /** @type {{ code?: unknown, error_code?: unknown, description?: unknown, message?: unknown }} */ (error) : {};
+  const code = integerCode(err.code) ?? integerCode(err.error_code);
+  const description = String(err.description || err.message || "");
+  return {
+    code,
+    description,
+    knownRefusal: code != null && code >= 400 && code < 500,
+  };
+}
+
+/** @param {unknown} value */
+function integerCode(value) {
+  return Number.isInteger(value) ? /** @type {number} */ (value) : null;
+}
+
+/**
+ * @param {string} reason
+ * @param {{ code: number | null }} failure
+ */
+function failureResult(reason, failure) {
+  return {
+    ok: false,
+    reason,
+    ...(failure.code != null ? { error_code: failure.code } : {}),
+  };
+}
+
+/**
+ * @param {SdkDb} db
+ * @param {number} id
+ */
+function readPostById(db, id) {
+  return db.get(
+    `SELECT id, message_id, content_hash, status FROM gb_published_posts WHERE id = :id`,
+    { ":id": id },
+  );
+}
+
+/**
+ * @param {object | null | undefined} row
+ * @param {string} publishKey
+ */
+function preservedFinalState(row, publishKey) {
+  if (row && row.status === "retracted") {
+    return { ok: false, reason: "retracted", preserved: true, publishKey };
+  }
+  if (row && row.status === "active") {
+    return {
+      ok: true,
+      action: "deduplicated",
+      deduplicated: true,
+      preserved: true,
+      messageId: Number(row.message_id),
+      publishKey,
+    };
+  }
+  if (row && row.status === "outcome_unknown") {
+    return { ok: false, reason: "outcome_unknown", ambiguous: true, preserved: true, publishKey };
+  }
+  if (row && row.status === "publishing") {
+    return { ok: false, reason: "publish_in_progress", preserved: true, publishKey };
+  }
+  return { ok: false, reason: "not_found", preserved: true, publishKey };
+}
+
+/**
+ * @param {SdkDb} db
+ * @param {number} claimId
+ * @param {number} now
+ */
+async function markOutcomeUnknown(db, claimId, now) {
+  await db.run(
+    `UPDATE gb_published_posts
+     SET status = 'outcome_unknown', updated_at = :now
+     WHERE id = :id AND status = 'publishing'`,
+    { ":now": now, ":id": claimId },
+  );
 }
 
 /** @param {SdkDb} db */

@@ -8,7 +8,8 @@
   "integration": [
     "Re-export gbEditorialActors and gbEditorialItems from tgcloud/lib/gramblocks/editorial-queue.schema.js in tgcloud/schema.js and run npx tgcloud migrate.",
     "Register authorized actors with setActorRole({ actorId, role, active: true }) before allowing draft submission, review, or publishing.",
-    "Wire submitDraft, reviewItem, and publishItem from ./lib/gramblocks/editorial-queue.js into separate command or callback handlers so publishing happens only on explicit publisher action."
+    "Wire submitDraft, reviewItem, and publishItem from ./lib/gramblocks/editorial-queue.js into separate command or callback handlers so publishing happens only on explicit publisher action.",
+    "A 4xx BotApiError.code (or raw error_code) returns the item to approved. Any other send failure becomes outcome_unknown and publishItem will not send again. After the attempt has stopped, a publisher calls reconcilePublishOutcome({ itemId, actorId, resolution: 'delivered', messageId, targetChatId }) or resolution 'not_delivered'. Pass confirmStuckClaim only for a dead publishing row. Reconciliation never calls the Bot API."
   ],
   "sources": [
     "https://core.telegram.org/bots/serverless",
