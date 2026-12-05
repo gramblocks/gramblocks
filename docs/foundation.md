@@ -26,7 +26,7 @@ Research and identity inspection performed on December 5, 2026. The catalogue re
 | Surface | Result |
 | --- | --- |
 | GitHub | `gramblocks` was already claimed. The authenticated account had admin membership, and the organization had no repositories. `gramblocks/gramblocks` was reserved as the single private project repository. |
-| npm | Planned free public scope `@gramblocks`, package `@gramblocks/cli`, executable `gramblocks`. The registry returned no public `@gramblocks/cli`, `@gramblocks/registry`, or `gramblocks` package. npm identity checks returned HTTP 401, so ownership and reservation are pending. The CLI ships a local tarball for testing. |
+| npm | The `@gramblocks` organization is reserved. npm CLI verification returned `sea-deep` as owner. The planned package is `@gramblocks/cli` with the `gramblocks` executable. The CLI ships a local tarball for testing. |
 | GitHub Packages and Pages | The GitHub organization owns the naming namespace. Package listing requires additional scope. The static build supports a GitHub Pages project subpath and other static hosts. |
 | Domains | Registry data identifies `gramblocks.com` as registered. RDAP returned no matching record for `.dev`, `.org`, and `.app` at inspection time. The `.io` result did not confirm authoritative availability. No domain was purchased. |
 | Social | `t.me/gramblocks` resolved to an existing Telegram channel. Ownership remained unconfirmed. Bluesky's public handle resolution and an X profile check found no matching visible profile. No authorized brand account was available to claim these handles. |
