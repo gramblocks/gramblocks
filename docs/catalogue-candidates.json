@@ -1,0 +1,5163 @@
+{
+  "inventoryVersion": 1,
+  "cliSchemaVersion": 1,
+  "asOf": "2026-12-05",
+  "preservesCliSchema": true,
+  "counts": {
+    "existing": 44,
+    "existingByCategory": {
+      "bot": 8,
+      "community": 10,
+      "data": 3,
+      "mini-app": 7,
+      "operations": 8,
+      "payments": 8
+    },
+    "existingLive": 0,
+    "candidates": 189,
+    "planned": 148,
+    "verifyFirst": 41,
+    "rejected": 7,
+    "superseded": 11,
+    "totalExistingPlusCandidates": 233,
+    "byPhase": {
+      "phase-1": 12,
+      "phase-2": 122,
+      "phase-3": 55
+    },
+    "byStatus": {
+      "planned": 148,
+      "verify-first": 41
+    },
+    "byKind": {
+      "adapter": 12,
+      "primitive": 65,
+      "workflow": 112
+    },
+    "byRuntime": {
+      "host-triggered": 6,
+      "native": 174,
+      "provider": 9
+    },
+    "byCategory": {
+      "bot": 46,
+      "community": 41,
+      "data": 17,
+      "mini-app": 29,
+      "operations": 30,
+      "payments": 26
+    },
+    "byJob": {
+      "access": 16,
+      "audit": 5,
+      "automation": 9,
+      "client-shell": 23,
+      "collaboration": 6,
+      "education": 5,
+      "games": 8,
+      "growth": 10,
+      "locale": 1,
+      "media": 9,
+      "messaging": 36,
+      "moderation": 11,
+      "payments": 29,
+      "privacy": 5,
+      "publishing": 6,
+      "reliability": 13,
+      "scheduling": 6,
+      "support": 4,
+      "wallet": 2
+    },
+    "phase1Ids": [
+      "chat-membership-lifecycle",
+      "command-catalog",
+      "conversation-form",
+      "delivery-suppression",
+      "join-captcha",
+      "join-request-queue",
+      "kv-ttl-store",
+      "mini-app-launch-context",
+      "outbox-dlq",
+      "start-deep-link",
+      "update-dedup-guard",
+      "warn-ladder"
+    ]
+  },
+  "facets": {
+    "installCategory": [
+      "bot",
+      "community",
+      "data",
+      "mini-app",
+      "operations",
+      "payments"
+    ],
+    "role": [
+      "primitive",
+      "product"
+    ],
+    "kind": [
+      "adapter",
+      "primitive",
+      "workflow"
+    ],
+    "runtime": [
+      "native",
+      "host-triggered",
+      "provider"
+    ],
+    "status": [
+      "existing",
+      "planned",
+      "verify-first"
+    ],
+    "job": [
+      "payments",
+      "moderation",
+      "support",
+      "publishing",
+      "growth",
+      "games",
+      "scheduling",
+      "access",
+      "messaging",
+      "media",
+      "locale",
+      "client-shell",
+      "wallet",
+      "reliability",
+      "privacy",
+      "audit"
+    ],
+    "proposedJob": [
+      "education",
+      "collaboration",
+      "automation"
+    ]
+  },
+  "disputes": [
+    {
+      "id": "stars-single-price",
+      "holds": "A Stars invoice prices array must contain exactly one LabeledPrice. max_tip_amount is not supported for XTR. Subscription period must be 2592000 and the subscription price must not exceed 10000 Stars. sendPaidMedia star_count is 1..25000."
+    },
+    {
+      "id": "scheduling",
+      "holds": "No candidate contains a cron, timer, or background sweeper. Lazy expiry on read is native. Fan-out and reminders wait for an external waker."
+    },
+    {
+      "id": "shared-chat-auth",
+      "holds": "chat_instance is an opaque direct-link chat key. It is absent for keyboard and inline launches, and it is not a member list. Empty initData is a launch mode. Serverless already verifies initData. Biometrics and CloudStorage are not login."
+    },
+    {
+      "id": "sdk-and-live",
+      "holds": "live is 0/44. tgcloud run --ctx is synthetic identity. Methods this repository has not called stay verify-first. A fixture is not a live badge."
+    }
+  ],
+  "existing": [
+    {
+      "id": "admin-acl",
+      "status": "existing",
+      "category": "bot",
+      "role": "primitive",
+      "jobs": [
+        "access"
+      ],
+      "surfaces": [
+        "server"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "booking-slots",
+      "status": "existing",
+      "category": "operations",
+      "role": "product",
+      "jobs": [
+        "scheduling"
+      ],
+      "surfaces": [
+        "server",
+        "endpoint",
+        "schema"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "bot-api-retry",
+      "status": "existing",
+      "category": "operations",
+      "role": "primitive",
+      "jobs": [
+        "reliability"
+      ],
+      "surfaces": [
+        "server",
+        "schema"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "callback-router",
+      "status": "existing",
+      "category": "bot",
+      "role": "primitive",
+      "jobs": [
+        "messaging"
+      ],
+      "surfaces": [
+        "server"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "editorial-queue",
+      "status": "existing",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "publishing"
+      ],
+      "surfaces": [
+        "server",
+        "schema"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "game-leaderboard",
+      "status": "existing",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "games"
+      ],
+      "surfaces": [
+        "server",
+        "endpoint",
+        "schema"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "html-format",
+      "status": "existing",
+      "category": "bot",
+      "role": "primitive",
+      "jobs": [
+        "messaging"
+      ],
+      "surfaces": [
+        "server"
+      ],
+      "verification": [
+        "local"
+      ]
+    },
+    {
+      "id": "idempotency-lease",
+      "status": "existing",
+      "category": "operations",
+      "role": "primitive",
+      "jobs": [
+        "reliability"
+      ],
+      "surfaces": [
+        "server",
+        "schema"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "inline-menu",
+      "status": "existing",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "surfaces": [
+        "server"
+      ],
+      "verification": [
+        "local"
+      ]
+    },
+    {
+      "id": "lead-intake",
+      "status": "existing",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "growth"
+      ],
+      "surfaces": [
+        "server",
+        "schema"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "locale-catalog",
+      "status": "existing",
+      "category": "bot",
+      "role": "primitive",
+      "jobs": [
+        "locale"
+      ],
+      "surfaces": [
+        "server"
+      ],
+      "verification": [
+        "local"
+      ]
+    },
+    {
+      "id": "media-group-collector",
+      "status": "existing",
+      "category": "bot",
+      "role": "primitive",
+      "jobs": [
+        "media"
+      ],
+      "surfaces": [
+        "server",
+        "schema"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "media-intake",
+      "status": "existing",
+      "category": "bot",
+      "role": "primitive",
+      "jobs": [
+        "media"
+      ],
+      "surfaces": [
+        "server",
+        "schema"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "mini-app-authz",
+      "status": "existing",
+      "category": "mini-app",
+      "role": "primitive",
+      "jobs": [
+        "access"
+      ],
+      "surfaces": [
+        "server"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "mini-app-invoice",
+      "status": "existing",
+      "category": "mini-app",
+      "role": "product",
+      "jobs": [
+        "payments"
+      ],
+      "surfaces": [
+        "browser"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "mini-app-rpc",
+      "status": "existing",
+      "category": "mini-app",
+      "role": "primitive",
+      "jobs": [
+        "client-shell"
+      ],
+      "surfaces": [
+        "browser",
+        "server"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "mini-app-start-param",
+      "status": "existing",
+      "category": "mini-app",
+      "role": "primitive",
+      "jobs": [
+        "growth"
+      ],
+      "surfaces": [
+        "browser",
+        "server"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "mini-app-storage-queue",
+      "status": "existing",
+      "category": "mini-app",
+      "role": "primitive",
+      "jobs": [
+        "client-shell"
+      ],
+      "surfaces": [
+        "browser"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "mini-app-theme-viewport",
+      "status": "existing",
+      "category": "mini-app",
+      "role": "primitive",
+      "jobs": [
+        "client-shell"
+      ],
+      "surfaces": [
+        "browser"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "mini-app-ton-connect",
+      "status": "existing",
+      "category": "mini-app",
+      "role": "product",
+      "jobs": [
+        "wallet"
+      ],
+      "surfaces": [
+        "browser"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "mod-blocklist",
+      "status": "existing",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "moderation"
+      ],
+      "surfaces": [
+        "server",
+        "schema"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "mod-locks",
+      "status": "existing",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "moderation"
+      ],
+      "surfaces": [
+        "server",
+        "schema"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "mod-report",
+      "status": "existing",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "moderation"
+      ],
+      "surfaces": [
+        "server",
+        "schema"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "operation-journal",
+      "status": "existing",
+      "category": "data",
+      "role": "primitive",
+      "jobs": [
+        "audit"
+      ],
+      "surfaces": [
+        "server",
+        "schema"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "operator-publish",
+      "status": "existing",
+      "category": "operations",
+      "role": "product",
+      "jobs": [
+        "publishing"
+      ],
+      "surfaces": [
+        "server",
+        "schema"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "optimistic-session",
+      "status": "existing",
+      "category": "data",
+      "role": "primitive",
+      "jobs": [
+        "reliability"
+      ],
+      "surfaces": [
+        "server",
+        "schema"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "outbound-json-client",
+      "status": "existing",
+      "category": "operations",
+      "role": "primitive",
+      "jobs": [
+        "reliability"
+      ],
+      "surfaces": [
+        "server"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "outbox-lease",
+      "status": "existing",
+      "category": "operations",
+      "role": "primitive",
+      "jobs": [
+        "reliability"
+      ],
+      "surfaces": [
+        "server",
+        "schema"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "persistent-rate-limit",
+      "status": "existing",
+      "category": "operations",
+      "role": "primitive",
+      "jobs": [
+        "reliability"
+      ],
+      "surfaces": [
+        "server",
+        "schema"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "poll-vote-tracker",
+      "status": "existing",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "surfaces": [
+        "server",
+        "schema"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "referral-attribution",
+      "status": "existing",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "growth"
+      ],
+      "surfaces": [
+        "server",
+        "schema"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "required-channel-join",
+      "status": "existing",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "access"
+      ],
+      "surfaces": [
+        "server"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "stars-catalog-orders",
+      "status": "existing",
+      "category": "payments",
+      "role": "product",
+      "jobs": [
+        "payments"
+      ],
+      "surfaces": [
+        "server",
+        "schema"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "stars-channel-access",
+      "status": "existing",
+      "category": "payments",
+      "role": "product",
+      "jobs": [
+        "payments"
+      ],
+      "surfaces": [
+        "server",
+        "schema"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "stars-checkout-bridge",
+      "status": "existing",
+      "category": "payments",
+      "role": "product",
+      "jobs": [
+        "payments"
+      ],
+      "surfaces": [
+        "browser",
+        "endpoint",
+        "server"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "stars-entitlements",
+      "status": "existing",
+      "category": "payments",
+      "role": "product",
+      "jobs": [
+        "payments"
+      ],
+      "surfaces": [
+        "browser",
+        "endpoint",
+        "server",
+        "schema"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "stars-refunds",
+      "status": "existing",
+      "category": "payments",
+      "role": "product",
+      "jobs": [
+        "payments"
+      ],
+      "surfaces": [
+        "server",
+        "schema"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "stars-settlement-ledger",
+      "status": "existing",
+      "category": "payments",
+      "role": "product",
+      "jobs": [
+        "payments"
+      ],
+      "surfaces": [
+        "server",
+        "schema"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "stars-subscriptions",
+      "status": "existing",
+      "category": "payments",
+      "role": "product",
+      "jobs": [
+        "payments"
+      ],
+      "surfaces": [
+        "server",
+        "schema"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "stars-usage-metering",
+      "status": "existing",
+      "category": "payments",
+      "role": "product",
+      "jobs": [
+        "payments"
+      ],
+      "surfaces": [
+        "server",
+        "schema"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "subscriber-preferences",
+      "status": "existing",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "surfaces": [
+        "server",
+        "endpoint",
+        "schema"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "support-desk",
+      "status": "existing",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "support"
+      ],
+      "surfaces": [
+        "server",
+        "schema"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "usage-quota",
+      "status": "existing",
+      "category": "operations",
+      "role": "primitive",
+      "jobs": [
+        "reliability"
+      ],
+      "surfaces": [
+        "server",
+        "schema"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    },
+    {
+      "id": "user-data-retention",
+      "status": "existing",
+      "category": "data",
+      "role": "primitive",
+      "jobs": [
+        "privacy"
+      ],
+      "surfaces": [
+        "server",
+        "schema"
+      ],
+      "verification": [
+        "local",
+        "emulation"
+      ]
+    }
+  ],
+  "candidates": [
+    {
+      "id": "chat-membership-lifecycle",
+      "status": "planned",
+      "phase": 1,
+      "kind": "primitive",
+      "category": "bot",
+      "role": "primitive",
+      "jobs": [
+        "access"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/api",
+        "https://core.telegram.org/bots/faq"
+      ],
+      "aka": [
+        "bot-chat-lifecycle"
+      ],
+      "note": "Persist my_chat_member. An older update must not overwrite a newer one. Private kicked means blocked for later sends."
+    },
+    {
+      "id": "command-catalog",
+      "status": "planned",
+      "phase": 1,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/api#setmycommands"
+      ],
+      "aka": [
+        "bot-command-menus",
+        "command-scope-sync",
+        "menu-button-state"
+      ],
+      "note": "Idempotent setMyCommands and menu-button sync. At most 100 commands. Does not call setMySettings."
+    },
+    {
+      "id": "conversation-form",
+      "status": "planned",
+      "phase": 1,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [
+        "optimistic-session",
+        "callback-router"
+      ],
+      "sources": [
+        "https://grammy.dev/plugins/conversations",
+        "https://docs.python-telegram-bot.org/en/stable/examples.conversationbot.html",
+        "https://core.telegram.org/bots/serverless"
+      ],
+      "aka": [
+        "conversation-wizard"
+      ],
+      "peers": [
+        "fsm-transition-engine"
+      ],
+      "note": "Steps, cancel, timeout, and per-chat isolation on optimistic-session. Reject a callback whose step does not match the stored step."
+    },
+    {
+      "id": "delivery-suppression",
+      "status": "planned",
+      "phase": 1,
+      "kind": "primitive",
+      "category": "operations",
+      "role": "primitive",
+      "jobs": [
+        "reliability"
+      ],
+      "runtime": "native",
+      "deps": [
+        "chat-membership-lifecycle",
+        "bot-api-retry"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/faq",
+        "https://core.telegram.org/bots/faq#broadcasting-to-users"
+      ],
+      "note": "Store terminal blocked, deactivated, and chat-not-found results. A later outbox row is not enqueued. 429 is not suppression."
+    },
+    {
+      "id": "join-captcha",
+      "status": "planned",
+      "phase": 1,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "moderation"
+      ],
+      "runtime": "native",
+      "deps": [
+        "admin-acl",
+        "callback-router"
+      ],
+      "sources": [
+        "https://missrose.org/docs/anti-spam/locks/",
+        "https://core.telegram.org/bots/api"
+      ],
+      "peers": [
+        "member-restriction"
+      ],
+      "note": "One challenge per join. Only the joiner may pass. If restrictChatMember fails, do not admit the user. Deadline is checked on the next update, not by a timer."
+    },
+    {
+      "id": "join-request-queue",
+      "status": "planned",
+      "phase": 1,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "access"
+      ],
+      "runtime": "native",
+      "deps": [
+        "admin-acl",
+        "callback-router",
+        "idempotency-lease"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api#chatjoinrequest"
+      ],
+      "aka": [
+        "join-request-gate",
+        "join-request-gatekeeper"
+      ],
+      "note": "Durable chat_join_request intake. One moderator decision wins. An approve or decline API failure stays outcome_unknown."
+    },
+    {
+      "id": "kv-ttl-store",
+      "status": "planned",
+      "phase": 1,
+      "kind": "primitive",
+      "category": "data",
+      "role": "primitive",
+      "jobs": [
+        "reliability"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/serverless"
+      ],
+      "note": "Scoped SQLite cache. Expiry is evaluated on read and write. No timer."
+    },
+    {
+      "id": "mini-app-launch-context",
+      "status": "planned",
+      "phase": 1,
+      "kind": "primitive",
+      "category": "mini-app",
+      "role": "primitive",
+      "jobs": [
+        "client-shell"
+      ],
+      "runtime": "native",
+      "deps": [
+        "mini-app-start-param"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "note": "Parse launch mode, including empty initData on keyboard and inline opens. chat_instance is an opaque direct-link chat key. It is not membership and it does not satisfy mini-app-authz."
+    },
+    {
+      "id": "outbox-dlq",
+      "status": "planned",
+      "phase": 1,
+      "kind": "primitive",
+      "category": "operations",
+      "role": "primitive",
+      "jobs": [
+        "reliability"
+      ],
+      "runtime": "native",
+      "deps": [
+        "outbox-lease"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/serverless"
+      ],
+      "note": "Quarantine a row after max retries. Requeue is an explicit operator action."
+    },
+    {
+      "id": "start-deep-link",
+      "status": "planned",
+      "phase": 1,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "growth"
+      ],
+      "runtime": "native",
+      "deps": [
+        "idempotency-lease"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/features#deep-linking"
+      ],
+      "aka": [
+        "deep-link-router"
+      ],
+      "peers": [
+        "hmac-signed-token"
+      ],
+      "note": "Parse the 64-byte /start payload. Longer workflows use an opaque stored token. This is not mini-app start_param and not first-touch referral."
+    },
+    {
+      "id": "update-dedup-guard",
+      "status": "planned",
+      "phase": 1,
+      "kind": "primitive",
+      "category": "operations",
+      "role": "primitive",
+      "jobs": [
+        "reliability"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/serverless"
+      ],
+      "note": "One winner per update_id. An older watermark does not revive a duplicate delivery."
+    },
+    {
+      "id": "warn-ladder",
+      "status": "planned",
+      "phase": 1,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "moderation"
+      ],
+      "runtime": "native",
+      "deps": [
+        "admin-acl",
+        "operation-journal"
+      ],
+      "sources": [
+        "https://missrose.org/docs/anti-spam/locks/",
+        "https://core.telegram.org/bots/api"
+      ],
+      "aka": [
+        "mod-warns"
+      ],
+      "note": "Admin-only strikes. A chat admin is not a valid target. Concurrent warnings at the threshold punish at most once."
+    },
+    {
+      "id": "admin-alert-sink",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "operations",
+      "role": "product",
+      "jobs": [
+        "audit"
+      ],
+      "runtime": "native",
+      "deps": [
+        "persistent-rate-limit",
+        "html-format"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api"
+      ],
+      "peers": [
+        "bot-metrics-rollup"
+      ],
+      "note": "Deduped staff alert. A failing alert must not recurse into another alert."
+    },
+    {
+      "id": "affiliate-commission",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "payments",
+      "role": "product",
+      "jobs": [
+        "payments",
+        "growth"
+      ],
+      "runtime": "native",
+      "deps": [
+        "referral-attribution",
+        "stars-settlement-ledger"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api#affiliateinfo",
+        "https://core.telegram.org/bots/api#getstartransactions"
+      ],
+      "aka": [
+        "affiliate-commission-ledger",
+        "stars-affiliate-program"
+      ],
+      "note": "Record Telegram affiliate partner rows and refund reversals. The bot cannot push arbitrary Stars to a user. referral-attribution has no commission math."
+    },
+    {
+      "id": "ai-conversation-memory",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "data",
+      "role": "primitive",
+      "jobs": [
+        "automation"
+      ],
+      "runtime": "native",
+      "deps": [
+        "optimistic-session"
+      ],
+      "sources": [
+        "https://github.com/ket0x4/ket.ai"
+      ],
+      "note": "Bounded sliding window and an optional summary slot. Not a vector database."
+    },
+    {
+      "id": "ai-provider-adapter",
+      "status": "planned",
+      "phase": 2,
+      "kind": "adapter",
+      "category": "operations",
+      "role": "primitive",
+      "jobs": [
+        "automation"
+      ],
+      "runtime": "native",
+      "deps": [
+        "outbound-json-client",
+        "usage-quota"
+      ],
+      "sources": [
+        "https://github.com/ket0x4/ket.ai",
+        "https://github.com/DaYzTm/telegram-serverless-limits"
+      ],
+      "peers": [
+        "stars-usage-metering"
+      ],
+      "note": "One JSON request and one JSON response inside the isolate time budget. No vendor SDK and no streaming socket."
+    },
+    {
+      "id": "ai-tool-approval-gate",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "operations",
+      "role": "product",
+      "jobs": [
+        "automation"
+      ],
+      "runtime": "native",
+      "deps": [
+        "callback-router",
+        "idempotency-lease",
+        "admin-acl"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api"
+      ],
+      "note": "Store a proposed tool call and run it once after the approving actor confirms."
+    },
+    {
+      "id": "answer-web-app-query",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [
+        "mini-app-authz",
+        "idempotency-lease",
+        "html-format"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api#answerwebappquery",
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "aka": [
+        "inline-webapp-bridge"
+      ],
+      "note": "answerWebAppQuery needs query_id from an inline launch. Direct-link and menu-button launches do not have one."
+    },
+    {
+      "id": "anti-raid-window",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "moderation"
+      ],
+      "runtime": "native",
+      "deps": [
+        "admin-acl",
+        "operation-journal"
+      ],
+      "sources": [
+        "https://missrose.org/docs/anti-spam/locks/"
+      ],
+      "aka": [
+        "mod-raid-shield"
+      ],
+      "note": "Join-velocity lockdown that can restore the previous chat permissions."
+    },
+    {
+      "id": "booking-reschedule-waitlist",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "operations",
+      "role": "product",
+      "jobs": [
+        "scheduling"
+      ],
+      "runtime": "native",
+      "deps": [
+        "booking-slots",
+        "outbox-lease"
+      ],
+      "sources": [
+        "https://github.com/DigitalJacob/booking_bot"
+      ],
+      "note": "Atomic reschedule and one waitlist offer. Notification rides the outbox."
+    },
+    {
+      "id": "bot-metrics-rollup",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "operations",
+      "role": "primitive",
+      "jobs": [
+        "audit"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/serverless"
+      ],
+      "note": "Bounded time buckets and an explicit prune. Not an external metrics vendor."
+    },
+    {
+      "id": "bot-profile-copy",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/api"
+      ],
+      "note": "Idempotent name, description, and short-description sync. Separate from command-catalog."
+    },
+    {
+      "id": "button-style",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "bot",
+      "role": "primitive",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/api-changelog"
+      ],
+      "note": "Keyboard button style and custom emoji are extra signals. They must not be the only success or failure indicator."
+    },
+    {
+      "id": "channel-discussion-guard",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "publishing"
+      ],
+      "runtime": "native",
+      "deps": [
+        "admin-acl"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api"
+      ],
+      "note": "One header on is_automatic_forward discussion threads. operator-publish writes the channel, not the thread."
+    },
+    {
+      "id": "chat-boost-perks",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "growth"
+      ],
+      "runtime": "native",
+      "deps": [
+        "admin-acl"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api#chatboostupdated"
+      ],
+      "note": "Ledger of chat_boost and removed_chat_boost before a perk is granted or revoked."
+    },
+    {
+      "id": "chat-shared",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [
+        "user-data-retention"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api"
+      ],
+      "note": "Correlate chat_shared to the request_id this bot issued."
+    },
+    {
+      "id": "chosen-inline-feedback",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [
+        "inline-query-answer"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api#inline-mode"
+      ],
+      "note": "chosen_inline_result is sampled. Do not treat a missing chosen update as abandonment."
+    },
+    {
+      "id": "cohort-attendance-checkin",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "education"
+      ],
+      "runtime": "native",
+      "deps": [
+        "callback-router"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api"
+      ],
+      "note": "Expiring check-in token for a live session. Not booking-slots capacity and not a poll."
+    },
+    {
+      "id": "collaborative-room",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "data",
+      "role": "product",
+      "jobs": [
+        "collaboration"
+      ],
+      "runtime": "native",
+      "deps": [
+        "mini-app-authz",
+        "mini-app-launch-context"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/webapps",
+        "https://core.telegram.org/bots/serverless"
+      ],
+      "aka": [
+        "collaborative-room-state"
+      ],
+      "peers": [
+        "hmac-signed-token"
+      ],
+      "note": "Multi-user compare-and-swap room. Writes require a verified initData user. chat_instance may label a direct-link room. It does not prove membership. Keyboard and inline launches cannot write."
+    },
+    {
+      "id": "commerce-pii-retention-vault",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "data",
+      "role": "product",
+      "jobs": [
+        "privacy"
+      ],
+      "runtime": "native",
+      "deps": [
+        "user-data-retention"
+      ],
+      "sources": [
+        "https://telegram.org/privacy-tpa"
+      ],
+      "note": "Scrub delivery fields after fulfillment and keep the anonymized ledger. user-data-retention deletes whole rows and is the wrong tool for a tax record."
+    },
+    {
+      "id": "completion-certificate-issuer",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "education"
+      ],
+      "runtime": "native",
+      "deps": [
+        "mini-app-start-param",
+        "quiz-assessment"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "peers": [
+        "lesson-progress"
+      ],
+      "note": "Verifiable completion record and a startapp check link. Render with HTML or SVG. No canvas or sharp binary."
+    },
+    {
+      "id": "consent-version-ledger",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "data",
+      "role": "product",
+      "jobs": [
+        "privacy"
+      ],
+      "runtime": "native",
+      "deps": [
+        "user-data-retention"
+      ],
+      "sources": [
+        "https://telegram.org/privacy-tpa",
+        "https://telegram.org/tos/bot-developers"
+      ],
+      "aka": [
+        "checkout-consent-attestation"
+      ],
+      "note": "Versioned terms acceptance and revocation. Checkout calls it. It does not infer consent from a lead row."
+    },
+    {
+      "id": "contact-share",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "privacy"
+      ],
+      "runtime": "native",
+      "deps": [
+        "user-data-retention"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api",
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "note": "Trust message.contact only when contact.user_id equals message.from.id. Client sent or allowed is not verification."
+    },
+    {
+      "id": "copy-policy",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "bot",
+      "role": "primitive",
+      "jobs": [
+        "media"
+      ],
+      "runtime": "native",
+      "deps": [
+        "admin-acl"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api"
+      ],
+      "note": "Staff rule for protect_content and whether a media copy may be forwarded."
+    },
+    {
+      "id": "creator-tip-jar",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "payments",
+      "role": "product",
+      "jobs": [
+        "payments"
+      ],
+      "runtime": "native",
+      "deps": [
+        "stars-catalog-orders",
+        "stars-settlement-ledger"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api#sendinvoice"
+      ],
+      "peers": [
+        "html-format"
+      ],
+      "note": "Preset tip SKUs. max_tip_amount is not supported for XTR, so suggested_tip_amounts cannot be used. Each tip is its own one-line Stars invoice."
+    },
+    {
+      "id": "daily-streak-checkin",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "operations",
+      "role": "product",
+      "jobs": [
+        "games"
+      ],
+      "runtime": "native",
+      "deps": [
+        "mini-app-authz"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/serverless"
+      ],
+      "peers": [
+        "stars-usage-metering"
+      ],
+      "note": "One claim per server UTC day. Ignore the client clock."
+    },
+    {
+      "id": "dice-outcome",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "community",
+      "role": "primitive",
+      "jobs": [
+        "games"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/api"
+      ],
+      "note": "Record the dice value Telegram already rolled. Do not invent a second random result."
+    },
+    {
+      "id": "digital-asset-locker",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "payments",
+      "role": "product",
+      "jobs": [
+        "media",
+        "payments"
+      ],
+      "runtime": "native",
+      "deps": [
+        "stars-entitlements",
+        "media-intake"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/payments-stars"
+      ],
+      "peers": [
+        "stars-refunds"
+      ],
+      "note": "Deliver a cached file_id only while the entitlement is applied and not refunded. Cap attempts in one statement."
+    },
+    {
+      "id": "egress-circuit-breaker",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "operations",
+      "role": "primitive",
+      "jobs": [
+        "reliability"
+      ],
+      "runtime": "native",
+      "deps": [
+        "outbound-json-client"
+      ],
+      "sources": [
+        "https://github.com/DaYzTm/telegram-serverless-limits"
+      ],
+      "note": "Open the circuit in SQLite so a dead host does not consume the isolate time budget on every call."
+    },
+    {
+      "id": "ephemeral-message-gc",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "operations",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/api"
+      ],
+      "peers": [
+        "scheduled-drain"
+      ],
+      "note": "Delete due message ids on later traffic, in batches of at most 100. No in-isolate timer. user-data-retention deletes database rows, not chat messages."
+    },
+    {
+      "id": "event-ticket-passes",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "payments",
+      "role": "product",
+      "jobs": [
+        "payments"
+      ],
+      "runtime": "native",
+      "deps": [
+        "stars-settlement-ledger",
+        "mini-app-start-param",
+        "admin-acl"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/payments-stars",
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "note": "Single-use check-in token after settlement. Redemption is admin-scoped and idempotent."
+    },
+    {
+      "id": "force-reply-prompt",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [
+        "optimistic-session"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api",
+        "https://core.telegram.org/bots/features#deep-linking"
+      ],
+      "aka": [
+        "reply-prompt-collector"
+      ],
+      "note": "Match ForceReply by reply_to_message in privacy-mode groups. Ignore other users in the same chat."
+    },
+    {
+      "id": "fsm-transition-engine",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "data",
+      "role": "primitive",
+      "jobs": [
+        "reliability"
+      ],
+      "runtime": "native",
+      "deps": [
+        "optimistic-session"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/serverless"
+      ],
+      "note": "Guarded transitions and lazy expiry. conversation-form does not require this engine."
+    },
+    {
+      "id": "game-session-nonce",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "games"
+      ],
+      "runtime": "native",
+      "deps": [
+        "game-leaderboard",
+        "mini-app-authz",
+        "persistent-rate-limit"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/games"
+      ],
+      "note": "Server run nonce, minimum elapsed time, and score bounds before a leaderboard write. Does not stop a deterministic client from lying within those bounds."
+    },
+    {
+      "id": "goodbye-card",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "moderation"
+      ],
+      "runtime": "native",
+      "deps": [
+        "admin-acl",
+        "html-format"
+      ],
+      "sources": [
+        "https://missrose.org/docs/anti-spam/locks/"
+      ],
+      "note": "Leave notice. Separate from welcome so each can be turned off."
+    },
+    {
+      "id": "group-flood-guard",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "moderation"
+      ],
+      "runtime": "native",
+      "deps": [
+        "admin-acl"
+      ],
+      "sources": [
+        "https://missrose.org/docs/anti-spam/locks/"
+      ],
+      "aka": [
+        "mod-antiflood"
+      ],
+      "note": "Sliding message burst with deleteMessages. Distinct from persistent-rate-limit, which has no punishment."
+    },
+    {
+      "id": "hmac-signed-token",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "data",
+      "role": "primitive",
+      "jobs": [
+        "access"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/features#deep-linking",
+        "https://core.telegram.org/bots/serverless"
+      ],
+      "note": "HMAC for payloads this bot creates, plus single-use nonces. Not a second verification of Telegram initData. The signing key is a host module, not process.env."
+    },
+    {
+      "id": "homework-review-queue",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "education"
+      ],
+      "runtime": "native",
+      "deps": [
+        "media-intake",
+        "admin-acl"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/serverless"
+      ],
+      "note": "Student submission and one instructor claim. editorial-queue publishes to a channel. This returns feedback to the student."
+    },
+    {
+      "id": "inline-query-answer",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [
+        "persistent-rate-limit",
+        "html-format"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api#inline-mode"
+      ],
+      "aka": [
+        "inline-query-search",
+        "inline-query-responder",
+        "inline-result-page",
+        "inline-location-bias"
+      ],
+      "note": "answerInlineQuery pages, cache time, and at most 50 results. inline-menu only builds message keyboards. Enabling inline mode in BotFather is unverified here."
+    },
+    {
+      "id": "inventory-sku-reservations",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "payments",
+      "role": "primitive",
+      "jobs": [
+        "payments"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/serverless",
+        "https://github.com/IvanTereshin/tma-shop"
+      ],
+      "note": "Atomic stock holds. Expired holds return on the next hold. stars-catalog-orders has prices, not stock. booking-slots is time, not SKU."
+    },
+    {
+      "id": "invite-link-tracker",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "growth"
+      ],
+      "runtime": "native",
+      "deps": [
+        "admin-acl"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api#createchatinvitelink"
+      ],
+      "aka": [
+        "group-invite-links"
+      ],
+      "note": "Named createChatInviteLink campaigns and chat_member attribution. Not Stars subscription links and not /start referrals."
+    },
+    {
+      "id": "job-barrier-dag",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "operations",
+      "role": "primitive",
+      "jobs": [
+        "reliability"
+      ],
+      "runtime": "native",
+      "deps": [
+        "outbox-lease"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/serverless"
+      ],
+      "note": "Release a downstream row after N child completions. No background joiner."
+    },
+    {
+      "id": "job-coalesce-queue",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "operations",
+      "role": "primitive",
+      "jobs": [
+        "reliability"
+      ],
+      "runtime": "native",
+      "deps": [
+        "outbox-lease"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/serverless"
+      ],
+      "note": "Collapse repeated keys to the latest payload. Drain is still the caller."
+    },
+    {
+      "id": "keyword-reply",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [
+        "admin-acl",
+        "html-format"
+      ],
+      "sources": [
+        "https://missrose.org/docs/anti-spam/locks/"
+      ],
+      "note": "Keyword auto-reply with a per-chat cooldown. mod-blocklist deletes matches instead of answering."
+    },
+    {
+      "id": "lesson-progress",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "education"
+      ],
+      "runtime": "native",
+      "deps": [
+        "media-intake"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/serverless"
+      ],
+      "aka": [
+        "course-module-drip",
+        "cohort-unlock"
+      ],
+      "peers": [
+        "stars-entitlements"
+      ],
+      "note": "Module order, completion, and entitlement or cohort unlock. Time drip is a stored unlock instant checked on read, not a cron."
+    },
+    {
+      "id": "license-key-pool",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "payments",
+      "role": "primitive",
+      "jobs": [
+        "payments"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/serverless"
+      ],
+      "peers": [
+        "stars-settlement-ledger",
+        "stars-refunds"
+      ],
+      "note": "Single-use keys. Concurrent claims get distinct keys. Replay returns the same key. A revoked key does not return to the pool."
+    },
+    {
+      "id": "live-progress-card",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [
+        "html-format"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api"
+      ],
+      "note": "Throttle edits and skip unchanged text. Fall back to a new message if the card is gone."
+    },
+    {
+      "id": "locale-direction",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "bot",
+      "role": "primitive",
+      "jobs": [
+        "locale"
+      ],
+      "runtime": "native",
+      "deps": [
+        "locale-catalog"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "note": "Direction and locale metadata for catalogue strings. locale-catalog does not set writing direction."
+    },
+    {
+      "id": "location-share",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/api"
+      ],
+      "note": "Keyboard request_location. This is not Mini App LocationManager."
+    },
+    {
+      "id": "match-invite",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "games"
+      ],
+      "runtime": "native",
+      "deps": [
+        "turn-room",
+        "mini-app-start-param"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/features#deep-linking"
+      ],
+      "note": "Private challenge code. Not the public matchmaking queue."
+    },
+    {
+      "id": "matchmaking-lobby",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "games"
+      ],
+      "runtime": "native",
+      "deps": [
+        "turn-room",
+        "mini-app-authz"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/serverless"
+      ],
+      "note": "Atomic queue claim so two concurrent isolates cannot match the same player twice. Stale waiters expire on the next claim."
+    },
+    {
+      "id": "member-restriction",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "community",
+      "role": "primitive",
+      "jobs": [
+        "moderation"
+      ],
+      "runtime": "native",
+      "deps": [
+        "admin-acl"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api"
+      ],
+      "note": "Timed restrict and unrestrict. Captcha and warns may call the Bot API directly until this exists."
+    },
+    {
+      "id": "mini-app-a11y",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "mini-app",
+      "role": "primitive",
+      "jobs": [
+        "client-shell"
+      ],
+      "runtime": "native",
+      "deps": [
+        "mini-app-theme-viewport"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "aka": [
+        "mini-app-theme-contrast",
+        "theme-contrast-roles"
+      ],
+      "note": "Label contract and contrast roles over themeParams, including destructive and subtitle colors. Theme variables alone do not check contrast."
+    },
+    {
+      "id": "mini-app-action-bars",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "mini-app",
+      "role": "primitive",
+      "jobs": [
+        "client-shell"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "peers": [
+        "mini-app-rpc"
+      ],
+      "note": "MainButton, SecondaryButton, and bottom bar per route. Lock while an RPC is in flight. Version-gate 6.1 and 7.10. No-op outside Telegram."
+    },
+    {
+      "id": "mini-app-adaptive-poller",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "mini-app",
+      "role": "primitive",
+      "jobs": [
+        "collaboration"
+      ],
+      "runtime": "native",
+      "deps": [
+        "mini-app-rpc"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/serverless",
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "note": "Backoff polling of Serverless.call with a cursor. Pause when hidden. This is the native realtime path. tgcloud has no WebSocket."
+    },
+    {
+      "id": "mini-app-back-nav",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "mini-app",
+      "role": "primitive",
+      "jobs": [
+        "client-shell"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "note": "BackButton and SettingsButton stack, closing confirmation, and disableVerticalSwipes. Always offClick on unmount."
+    },
+    {
+      "id": "mini-app-biometric-gate",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "mini-app",
+      "role": "primitive",
+      "jobs": [
+        "client-shell"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "aka": [
+        "mini-app-biometric-auth",
+        "biometric-gate"
+      ],
+      "note": "BiometricManager with an init timeout. Desktop can hang. A pass is not server authentication."
+    },
+    {
+      "id": "mini-app-browser-mock",
+      "status": "planned",
+      "phase": 2,
+      "kind": "adapter",
+      "category": "mini-app",
+      "role": "primitive",
+      "jobs": [
+        "client-shell"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "note": "Deterministic WebApp and Serverless.call fake for local browser tests. Refuse to activate on a production host."
+    },
+    {
+      "id": "mini-app-cloud-storage",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "mini-app",
+      "role": "primitive",
+      "jobs": [
+        "client-shell"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "note": "CloudStorage helper. 1024 keys and 4096-byte values. Preferences only. Distinct from DeviceStorage and SecureStorage in mini-app-storage-queue."
+    },
+    {
+      "id": "mini-app-dialog-prompts",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "mini-app",
+      "role": "primitive",
+      "jobs": [
+        "client-shell"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "note": "showPopup, showAlert, and showConfirm within Telegram button limits, with a dialog fallback outside Telegram."
+    },
+    {
+      "id": "mini-app-emoji-status",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "mini-app",
+      "role": "product",
+      "jobs": [
+        "growth"
+      ],
+      "runtime": "native",
+      "deps": [
+        "mini-app-authz"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "aka": [
+        "emoji-status-grant"
+      ],
+      "peers": [
+        "stars-entitlements"
+      ],
+      "note": "Client emoji-status request plus an optional server setUserEmojiStatus for a user who already holds an entitlement. Confirmation stays with Telegram."
+    },
+    {
+      "id": "mini-app-file-clipboard",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "mini-app",
+      "role": "primitive",
+      "jobs": [
+        "media"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "note": "downloadFile for HTTPS URLs, clipboard read on a user gesture, and openLink. Does not mint a download ticket."
+    },
+    {
+      "id": "mini-app-focus-trap",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "mini-app",
+      "role": "primitive",
+      "jobs": [
+        "client-shell"
+      ],
+      "runtime": "native",
+      "deps": [
+        "mini-app-back-nav"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "note": "Focus trap, restore, and Escape or BackButton close for custom dialogs that replace showPopup."
+    },
+    {
+      "id": "mini-app-fullscreen-layout",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "mini-app",
+      "role": "primitive",
+      "jobs": [
+        "client-shell"
+      ],
+      "runtime": "native",
+      "deps": [
+        "mini-app-theme-viewport"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "note": "Fullscreen, orientation lock, and safe-area tokens. Desktop insets can be wrong. Lock orientation on mobile only."
+    },
+    {
+      "id": "mini-app-haptics",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "mini-app",
+      "role": "primitive",
+      "jobs": [
+        "client-shell"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "note": "Impact, notification, and selection haptics with a mute switch. Desktop may ignore them. Never the only feedback."
+    },
+    {
+      "id": "mini-app-home-shortcut",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "mini-app",
+      "role": "primitive",
+      "jobs": [
+        "growth"
+      ],
+      "runtime": "native",
+      "deps": [
+        "mini-app-cloud-storage"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "aka": [
+        "home-screen-shortcut"
+      ],
+      "note": "Home-screen prompt with a dismiss cooldown. Check status first. Desktop reports unsupported."
+    },
+    {
+      "id": "mini-app-keyboard-inset",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "mini-app",
+      "role": "primitive",
+      "jobs": [
+        "client-shell"
+      ],
+      "runtime": "native",
+      "deps": [
+        "mini-app-theme-viewport"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "note": "Keyboard inset from viewportChanged and visualViewport. hideKeyboard is 9.1+. Fall back to 0 when the API is missing."
+    },
+    {
+      "id": "mini-app-launch-guard",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "mini-app",
+      "role": "primitive",
+      "jobs": [
+        "client-shell"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "aka": [
+        "client-capability"
+      ],
+      "note": "Detect Telegram, platform, version, and performance class before mount. Capability hints are not server auth."
+    },
+    {
+      "id": "mini-app-live-announcer",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "mini-app",
+      "role": "primitive",
+      "jobs": [
+        "client-shell"
+      ],
+      "runtime": "native",
+      "deps": [
+        "mini-app-rpc"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "peers": [
+        "mini-app-invoice"
+      ],
+      "note": "aria-live announcements for RPC and invoice UI states without moving focus."
+    },
+    {
+      "id": "mini-app-location-bridge",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "mini-app",
+      "role": "primitive",
+      "jobs": [
+        "client-shell"
+      ],
+      "runtime": "native",
+      "deps": [
+        "mini-app-rpc"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "aka": [
+        "location-manager-client"
+      ],
+      "note": "LocationManager with timeout and bounds checks. Often missing on desktop. Not the bot keyboard location-share flow."
+    },
+    {
+      "id": "mini-app-motion-a11y",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "mini-app",
+      "role": "primitive",
+      "jobs": [
+        "client-shell"
+      ],
+      "runtime": "native",
+      "deps": [
+        "mini-app-haptics"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "note": "prefers-reduced-motion and prefers-contrast. Haptics cannot be the only channel."
+    },
+    {
+      "id": "mini-app-motion-sensors",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "mini-app",
+      "role": "primitive",
+      "jobs": [
+        "client-shell"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "aka": [
+        "sensor-session"
+      ],
+      "note": "Accelerometer, gyroscope, and device orientation. Stop on blur. Unsupported clients report not started."
+    },
+    {
+      "id": "mini-app-qr-scanner",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "mini-app",
+      "role": "primitive",
+      "jobs": [
+        "client-shell"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "note": "showScanQrPopup plus manual entry. Scanned text is untrusted. Desktop often has no camera."
+    },
+    {
+      "id": "mini-app-react-adapter",
+      "status": "planned",
+      "phase": 2,
+      "kind": "adapter",
+      "category": "mini-app",
+      "role": "primitive",
+      "jobs": [
+        "client-shell"
+      ],
+      "runtime": "native",
+      "deps": [
+        "mini-app-theme-viewport",
+        "mini-app-rpc",
+        "mini-app-back-nav",
+        "mini-app-action-bars"
+      ],
+      "sources": [
+        "https://ui.shadcn.com/docs/registry/registry-item-json",
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "note": "Plain .js hooks. React stays a peer import. The registry cannot install .tsx."
+    },
+    {
+      "id": "mini-app-share-prepared",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "mini-app",
+      "role": "product",
+      "jobs": [
+        "growth"
+      ],
+      "runtime": "native",
+      "deps": [
+        "mini-app-authz",
+        "bot-api-retry"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/webapps",
+        "https://core.telegram.org/bots/api-changelog"
+      ],
+      "aka": [
+        "inline-mini-app-switch",
+        "story-share-client"
+      ],
+      "note": "savePreparedInlineMessage and shareMessage, with switchInlineQuery on older clients. shareToStory needs an HTTPS media URL, not a blob."
+    },
+    {
+      "id": "mini-app-storage-router",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "mini-app",
+      "role": "primitive",
+      "jobs": [
+        "client-shell"
+      ],
+      "runtime": "native",
+      "deps": [
+        "mini-app-cloud-storage",
+        "mini-app-storage-queue"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/webapps",
+        "https://core.telegram.org/bots/api-changelog"
+      ],
+      "note": "Probe SecureStorage, DeviceStorage, CloudStorage, then optional localStorage. isVersionAtLeast 9.0 is not enough. Web A can return device_storage_failed."
+    },
+    {
+      "id": "mini-app-svelte-adapter",
+      "status": "planned",
+      "phase": 2,
+      "kind": "adapter",
+      "category": "mini-app",
+      "role": "primitive",
+      "jobs": [
+        "client-shell"
+      ],
+      "runtime": "native",
+      "deps": [
+        "mini-app-theme-viewport",
+        "mini-app-rpc",
+        "mini-app-back-nav"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "note": "Plain .js store contract for Svelte 4 and 5. No .svelte single-file component in the registry."
+    },
+    {
+      "id": "mini-app-vue-adapter",
+      "status": "planned",
+      "phase": 2,
+      "kind": "adapter",
+      "category": "mini-app",
+      "role": "primitive",
+      "jobs": [
+        "client-shell"
+      ],
+      "runtime": "native",
+      "deps": [
+        "mini-app-theme-viewport",
+        "mini-app-rpc",
+        "mini-app-back-nav",
+        "mini-app-storage-router"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "note": "Plain .js composables. Vue stays a peer import."
+    },
+    {
+      "id": "mod-hygiene",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "moderation"
+      ],
+      "runtime": "native",
+      "deps": [
+        "admin-acl"
+      ],
+      "sources": [
+        "https://missrose.org/docs/anti-spam/locks/",
+        "https://core.telegram.org/bots/api"
+      ],
+      "note": "Delete selected service messages and reject sender_chat impersonation. Complements mod-locks."
+    },
+    {
+      "id": "onboarding-gate",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "access"
+      ],
+      "runtime": "native",
+      "deps": [
+        "required-channel-join",
+        "callback-router",
+        "consent-version-ledger"
+      ],
+      "sources": [
+        "https://github.com/TheDevs-Network/the-guard-bot"
+      ],
+      "peers": [
+        "join-captcha"
+      ],
+      "note": "Ordered consent and channel-join checks. Captcha stays a peer so this block does not install a challenge implementation."
+    },
+    {
+      "id": "order-fulfillment-tracker",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "payments",
+      "role": "product",
+      "jobs": [
+        "payments"
+      ],
+      "runtime": "native",
+      "deps": [
+        "outbox-lease",
+        "admin-acl"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/payments-stars"
+      ],
+      "peers": [
+        "stars-settlement-ledger",
+        "support-desk"
+      ],
+      "note": "Post-settlement packing and delivery states. The settlement ledger stops at grant applied."
+    },
+    {
+      "id": "outbound-webhook-dispatcher",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "operations",
+      "role": "primitive",
+      "jobs": [
+        "automation"
+      ],
+      "runtime": "native",
+      "deps": [
+        "outbound-json-client",
+        "outbox-lease"
+      ],
+      "sources": [
+        "https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html"
+      ],
+      "note": "Signed outbound POST on the outbox, allowlisted hosts only. sdk.fetch follows redirects, so the client must still pin the host."
+    },
+    {
+      "id": "paid-booking-deposits",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "operations",
+      "role": "product",
+      "jobs": [
+        "scheduling",
+        "payments"
+      ],
+      "runtime": "native",
+      "deps": [
+        "booking-slots",
+        "stars-catalog-orders",
+        "stars-settlement-ledger"
+      ],
+      "sources": [
+        "https://github.com/DigitalJacob/booking_bot",
+        "https://core.telegram.org/bots/payments-stars"
+      ],
+      "note": "Hold a slot until Stars settlement. A late payment after expiry does not overbook. It flags review. Offline appointments are not a fiat checkout in this catalogue."
+    },
+    {
+      "id": "paid-consultation-intake",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "support",
+        "payments"
+      ],
+      "runtime": "native",
+      "deps": [
+        "stars-settlement-ledger",
+        "lead-intake",
+        "support-desk"
+      ],
+      "sources": [
+        "https://github.com/gramless/support",
+        "https://core.telegram.org/bots/payments-stars"
+      ],
+      "note": "Attach a settled Stars receipt to a lead and a staff topic. Offline services are not retargeted to a fiat invoice here."
+    },
+    {
+      "id": "paid-media-offer",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "payments",
+      "role": "product",
+      "jobs": [
+        "payments",
+        "media"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/api#sendpaidmedia"
+      ],
+      "note": "sendPaidMedia. star_count is an integer from 1 to 25000. Do not copy the subscription ceiling of 10000. A channel send credits the channel balance."
+    },
+    {
+      "id": "paid-media-purchase",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "payments",
+      "role": "product",
+      "jobs": [
+        "payments",
+        "media"
+      ],
+      "runtime": "native",
+      "deps": [
+        "paid-media-offer",
+        "idempotency-lease"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api#sendpaidmedia"
+      ],
+      "peers": [
+        "stars-settlement-ledger"
+      ],
+      "note": "purchased_paid_media has no pre_checkout_query. Dedupe on buyer and payload. Do not expect that update for a channel post."
+    },
+    {
+      "id": "pii-log-sanitizer",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "data",
+      "role": "primitive",
+      "jobs": [
+        "privacy"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://telegram.org/privacy-tpa"
+      ],
+      "note": "Redact phone, email, bot tokens, and initData strings before a log line is stored."
+    },
+    {
+      "id": "pin-notice",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "publishing"
+      ],
+      "runtime": "native",
+      "deps": [
+        "admin-acl"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api"
+      ],
+      "note": "Idempotent pin and unpin of a staff notice."
+    },
+    {
+      "id": "promo-discount-codes",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "payments",
+      "role": "product",
+      "jobs": [
+        "payments"
+      ],
+      "runtime": "native",
+      "deps": [
+        "stars-catalog-orders"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api#sendinvoice",
+        "https://core.telegram.org/bots/api#createinvoicelink"
+      ],
+      "note": "Server recomputes the discount. One winner when max uses is 1. Subscription results stay integers from 1 to 10000. Not referral-attribution."
+    },
+    {
+      "id": "purge-range",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "moderation"
+      ],
+      "runtime": "native",
+      "deps": [
+        "admin-acl"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api"
+      ],
+      "note": "Admin delete of a bounded message-id range, at most 100 ids per deleteMessages call."
+    },
+    {
+      "id": "quiz-assessment",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "education"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/api#sendpoll",
+        "https://core.telegram.org/bots/api-changelog"
+      ],
+      "peers": [
+        "poll-vote-tracker"
+      ],
+      "note": "Author, send, grade, and cap attempts. poll-vote-tracker stores one latest vote and does not grade. Non-anonymous quizzes cannot go to channels. Bot API 9.6 quiz rules stay in poll-revision."
+    },
+    {
+      "id": "quorum-approval-flow",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "operations",
+      "role": "product",
+      "jobs": [
+        "access",
+        "audit"
+      ],
+      "runtime": "native",
+      "deps": [
+        "admin-acl",
+        "callback-router",
+        "operation-journal"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api"
+      ],
+      "note": "N-of-M approvals, veto, and expiry checked on read."
+    },
+    {
+      "id": "reaction-tally",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [
+        "idempotency-lease"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api#messagereactionupdated"
+      ],
+      "aka": [
+        "reaction-tracker",
+        "reaction-feedback-tracker"
+      ],
+      "note": "Per-user reaction deltas by update_id, plus anonymous reaction counts. Not poll-vote-tracker. A handler file must exist or Serverless drops the update."
+    },
+    {
+      "id": "reply-keyboard",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "bot",
+      "role": "primitive",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/api"
+      ],
+      "note": "Reply keyboard show, persist, and remove. Distinct from inline-menu callback buttons."
+    },
+    {
+      "id": "room-delta-feed",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "data",
+      "role": "primitive",
+      "jobs": [
+        "collaboration"
+      ],
+      "runtime": "native",
+      "deps": [
+        "collaborative-room"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/serverless"
+      ],
+      "aka": [
+        "shared-op-log"
+      ],
+      "note": "Append-only seq log with a snapshot fallback. Old rows prune on write. No cron."
+    },
+    {
+      "id": "room-presence",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "data",
+      "role": "primitive",
+      "jobs": [
+        "collaboration"
+      ],
+      "runtime": "native",
+      "deps": [
+        "mini-app-authz",
+        "mini-app-launch-context"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/serverless"
+      ],
+      "aka": [
+        "presence-heartbeat"
+      ],
+      "note": "Soft presence filtered by last_seen on read. Not a socket disconnect."
+    },
+    {
+      "id": "rules-card",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "access"
+      ],
+      "runtime": "native",
+      "deps": [
+        "admin-acl",
+        "html-format"
+      ],
+      "sources": [
+        "https://github.com/TheDevs-Network/the-guard-bot"
+      ],
+      "note": "Show rules and record acceptance. Does not itself approve a join request."
+    },
+    {
+      "id": "runtime-config-flags",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "data",
+      "role": "primitive",
+      "jobs": [
+        "reliability"
+      ],
+      "runtime": "native",
+      "deps": [
+        "admin-acl"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/serverless"
+      ],
+      "note": "Typed flags and allowlists. Staff writes go through admin-acl when the scope is a chat."
+    },
+    {
+      "id": "saga-compensation-log",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "data",
+      "role": "primitive",
+      "jobs": [
+        "reliability"
+      ],
+      "runtime": "native",
+      "deps": [
+        "idempotency-lease",
+        "outbox-lease"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/serverless"
+      ],
+      "note": "Forward checkpoints and idempotent compensating steps. There is still no transaction that spans SQLite and the Bot API."
+    },
+    {
+      "id": "saved-notes",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [
+        "admin-acl",
+        "html-format",
+        "media-intake"
+      ],
+      "sources": [
+        "https://missrose.org/docs/anti-spam/locks/"
+      ],
+      "note": "Admin-saved notes retrieved by name. Not a deletion filter."
+    },
+    {
+      "id": "scoped-rbac",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "data",
+      "role": "primitive",
+      "jobs": [
+        "access"
+      ],
+      "runtime": "native",
+      "deps": [
+        "operation-journal"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/serverless"
+      ],
+      "aka": [
+        "scoped-rbac-roles",
+        "rbac-policy-store"
+      ],
+      "note": "App roles such as instructor or fulfillment. admin-acl remains live Telegram chat admin rights. Do not treat an app role as a chat admin."
+    },
+    {
+      "id": "sealed-field-crypto",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "data",
+      "role": "primitive",
+      "jobs": [
+        "privacy"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/serverless"
+      ],
+      "note": "AES-GCM for a field when the host supplies a key module. The isolate has no process.env secret store. Confirm crypto.subtle on a live isolate before depending on it."
+    },
+    {
+      "id": "seat-team-licenses",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "payments",
+      "role": "product",
+      "jobs": [
+        "payments",
+        "access"
+      ],
+      "runtime": "native",
+      "deps": [
+        "stars-entitlements",
+        "mini-app-authz"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/payments-stars"
+      ],
+      "note": "Several seats from one settled payer. stars-entitlements stays one user per entitlement. A refund revokes every assigned seat."
+    },
+    {
+      "id": "shopping-cart-checkout",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "payments",
+      "role": "product",
+      "jobs": [
+        "payments"
+      ],
+      "runtime": "native",
+      "deps": [
+        "stars-catalog-orders",
+        "mini-app-authz",
+        "inventory-sku-reservations"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api#sendinvoice",
+        "https://core.telegram.org/bots/payments-stars"
+      ],
+      "note": "Server-priced cart. A Stars invoice prices array must contain exactly one LabeledPrice. Collapse lines to one integer total. Never trust a client total."
+    },
+    {
+      "id": "sqlite-mini-rag",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "data",
+      "role": "primitive",
+      "jobs": [
+        "automation"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/serverless"
+      ],
+      "peers": [
+        "ai-provider-adapter"
+      ],
+      "note": "Small keyword or cosine lookup over rows the bot already stored. PDF parsing and large corpora stay outside the isolate."
+    },
+    {
+      "id": "star-balance-read",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "payments",
+      "role": "primitive",
+      "jobs": [
+        "payments",
+        "audit"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/api#getmystarbalance"
+      ],
+      "note": "Read getMyStarBalance into a snapshot row. The current Stars fixture does not call this method. Add a fixture before emulation. This is not a business-account balance."
+    },
+    {
+      "id": "stars-channel-member-sync",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "payments",
+      "role": "product",
+      "jobs": [
+        "payments",
+        "access"
+      ],
+      "runtime": "native",
+      "deps": [
+        "stars-channel-access"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api"
+      ],
+      "note": "chat_member roster for paid joins and leaves. stars-channel-access only manages invite links. Kicks need can_restrict_members."
+    },
+    {
+      "id": "stars-ledger-audit",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "payments",
+      "role": "product",
+      "jobs": [
+        "payments",
+        "audit"
+      ],
+      "runtime": "native",
+      "deps": [
+        "stars-settlement-ledger"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api#getstartransactions"
+      ],
+      "aka": [
+        "stars-transaction-audit-sync"
+      ],
+      "peers": [
+        "scheduled-drain"
+      ],
+      "note": "One bounded getStarTransactions page, partner classification, and drift flags. Do not auto-grant a missing order. A full history walk is the caller or scheduled-drain, not a loop inside one isolate."
+    },
+    {
+      "id": "stars-refund-desk",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "payments",
+      "role": "product",
+      "jobs": [
+        "payments",
+        "support"
+      ],
+      "runtime": "native",
+      "deps": [
+        "stars-refunds",
+        "admin-acl",
+        "operation-journal"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api#refundstarpayment",
+        "https://telegram.org/tos/bot-developers"
+      ],
+      "note": "User request and operator decision before issueStarRefund. Full Stars refunds only. The buyer cannot approve their own request. One approve spends the charge once."
+    },
+    {
+      "id": "stars-subscription-tiers",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "payments",
+      "role": "product",
+      "jobs": [
+        "payments"
+      ],
+      "runtime": "native",
+      "deps": [
+        "stars-subscriptions"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api#createinvoicelink"
+      ],
+      "note": "Ranked SKUs over the existing 30-day subscription. Each plan is still subscription_period 2592000 and an integer price from 1 to 10000. Telegram does not prorate a custom interval."
+    },
+    {
+      "id": "support-macros",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "support"
+      ],
+      "runtime": "native",
+      "deps": [
+        "support-desk",
+        "admin-acl",
+        "html-format",
+        "locale-catalog"
+      ],
+      "sources": [
+        "https://github.com/gramless/support"
+      ],
+      "note": "Staff-only canned replies into the ticket user. Not public group notes."
+    },
+    {
+      "id": "support-triage",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "support"
+      ],
+      "runtime": "native",
+      "deps": [
+        "support-desk",
+        "admin-acl",
+        "callback-router",
+        "operation-journal"
+      ],
+      "sources": [
+        "https://github.com/gramless/support"
+      ],
+      "note": "Assignment, status, SLA, internal notes, and owner-only CSAT on top of support-desk. Internal notes are never relayed."
+    },
+    {
+      "id": "telegram-game-score",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "games"
+      ],
+      "runtime": "native",
+      "deps": [
+        "idempotency-lease",
+        "bot-api-retry"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/games"
+      ],
+      "aka": [
+        "telegram-games-proxy"
+      ],
+      "note": "sendGame and setGameScore. Launch URL params are unsigned. The server signs the token inside answerCallbackQuery."
+    },
+    {
+      "id": "telegram-login-handoff",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "access"
+      ],
+      "runtime": "native",
+      "deps": [
+        "idempotency-lease"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api",
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "note": "One-time handoff for a Login Widget or a bot deep link outside Mini App initData. Single use and a short auth_date on that widget payload. Not a re-check of Serverless initData."
+    },
+    {
+      "id": "token-bucket-shaper",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "operations",
+      "role": "primitive",
+      "jobs": [
+        "reliability"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/faq",
+        "https://grammy.dev/plugins/ratelimiter"
+      ],
+      "note": "Persistent send budgets for chat, group, and global limits. Distinct from persistent-rate-limit and from group-flood-guard."
+    },
+    {
+      "id": "turn-room",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "games"
+      ],
+      "runtime": "native",
+      "deps": [
+        "collaborative-room",
+        "idempotency-lease"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/games",
+        "https://core.telegram.org/bots/serverless"
+      ],
+      "aka": [
+        "turn-based-match"
+      ],
+      "peers": [
+        "game-leaderboard"
+      ],
+      "note": "Server turn, lazy deadline, resign. Fast twitch play is not this block."
+    },
+    {
+      "id": "update-kind-router",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "bot",
+      "role": "primitive",
+      "jobs": [
+        "reliability"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/serverless"
+      ],
+      "note": "Allowlist of update kinds the project has a handler file for. Serverless drops an unknown kind until that file exists. No silent default."
+    },
+    {
+      "id": "user-chat-directory",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "data",
+      "role": "primitive",
+      "jobs": [
+        "access"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/api"
+      ],
+      "peers": [
+        "chat-membership-lifecycle"
+      ],
+      "note": "Users and chats observed on ordinary updates. The bot own member status stays in chat-membership-lifecycle."
+    },
+    {
+      "id": "users-shared",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [
+        "user-data-retention"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api"
+      ],
+      "note": "Correlate users_shared to the request_id this bot issued. Store the minimum fields the caller names."
+    },
+    {
+      "id": "virtual-energy-bucket",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "operations",
+      "role": "primitive",
+      "jobs": [
+        "games"
+      ],
+      "runtime": "native",
+      "deps": [
+        "mini-app-authz"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/serverless"
+      ],
+      "note": "Regen is computed on read and spend. One conditional debit. No cron."
+    },
+    {
+      "id": "watermark-cursor",
+      "status": "planned",
+      "phase": 2,
+      "kind": "primitive",
+      "category": "data",
+      "role": "primitive",
+      "jobs": [
+        "reliability"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/serverless"
+      ],
+      "note": "Monotonic cursor for a named feed. Callers advance it. Nothing polls by itself."
+    },
+    {
+      "id": "web-app-send-data",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "note": "Accept the string from a keyboard Mini App sendData. That launch has empty initData, so mini-app-authz does not apply."
+    },
+    {
+      "id": "welcome-card",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "moderation"
+      ],
+      "runtime": "native",
+      "deps": [
+        "admin-acl",
+        "html-format"
+      ],
+      "sources": [
+        "https://missrose.org/docs/anti-spam/locks/"
+      ],
+      "note": "One welcome per join. mod-locks does not send welcomes."
+    },
+    {
+      "id": "write-access-prompt",
+      "status": "planned",
+      "phase": 2,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "note": "requestWriteAccess is advisory until a real bot message can be delivered. Do not treat the client callback as consent to message."
+    },
+    {
+      "id": "ai-voice-transcriber",
+      "status": "planned",
+      "phase": 3,
+      "kind": "adapter",
+      "category": "operations",
+      "role": "product",
+      "jobs": [
+        "automation",
+        "media"
+      ],
+      "runtime": "provider",
+      "deps": [
+        "media-intake",
+        "outbound-json-client"
+      ],
+      "sources": [
+        "https://github.com/ket0x4/ket.ai",
+        "https://core.telegram.org/bots/serverless"
+      ],
+      "peers": [
+        "async-media-pipeline"
+      ],
+      "note": "Short audio within getFileContent and the isolate budget. Longer media uses async-media-pipeline."
+    },
+    {
+      "id": "async-media-pipeline",
+      "status": "planned",
+      "phase": 3,
+      "kind": "adapter",
+      "category": "operations",
+      "role": "primitive",
+      "jobs": [
+        "media",
+        "automation"
+      ],
+      "runtime": "provider",
+      "deps": [
+        "media-intake",
+        "outbound-json-client",
+        "idempotency-lease",
+        "outbox-lease"
+      ],
+      "sources": [
+        "https://github.com/DaYzTm/telegram-serverless-limits",
+        "https://github.com/ket0x4/ket.ai"
+      ],
+      "note": "Hand a file_unique_id job to an operator worker and accept a signed callback. The isolate cannot run ffmpeg or a long transcription."
+    },
+    {
+      "id": "bot-settings-snapshot",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/api#setmysettings",
+        "https://core.telegram.org/bots/api-changelog"
+      ],
+      "note": "setMySettings, including inline mode and group-add flags, is Bot API 10.5 and not in the local fixture. command-catalog must not call it."
+    },
+    {
+      "id": "business-connection",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "primitive",
+      "category": "bot",
+      "role": "primitive",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/api#businessconnection",
+        "https://core.telegram.org/bots/api-changelog"
+      ],
+      "note": "Store business_connection_id, rights, and is_enabled. No value movement. The update kind needs a handler file and an SDK probe."
+    },
+    {
+      "id": "business-gift-inventory",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "payments"
+      ],
+      "runtime": "native",
+      "deps": [
+        "business-connection"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api#sendgift",
+        "https://core.telegram.org/bots/api#businessconnection"
+      ],
+      "note": "List business gifts. Listing is not a transfer."
+    },
+    {
+      "id": "business-gift-transfer",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "payments",
+      "role": "product",
+      "jobs": [
+        "payments"
+      ],
+      "runtime": "native",
+      "deps": [
+        "business-gift-inventory",
+        "idempotency-lease"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api#sendgift",
+        "https://core.telegram.org/bots/api-changelog"
+      ],
+      "note": "Moves a gift. Same idempotency bar as Stars refunds. No live badge from a fixture."
+    },
+    {
+      "id": "business-inbox",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [
+        "business-connection",
+        "business-rights-gate"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api#businessconnection"
+      ],
+      "aka": [
+        "business-assistant",
+        "business-inbox-router"
+      ],
+      "note": "Route business_message. Ignore sender_business_bot loops. Separate from support-desk forum topics."
+    },
+    {
+      "id": "business-invoice-scope",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "payments",
+      "role": "product",
+      "jobs": [
+        "payments"
+      ],
+      "runtime": "native",
+      "deps": [
+        "stars-catalog-orders",
+        "business-connection"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api#createinvoicelink"
+      ],
+      "note": "createInvoiceLink may take business_connection_id for Stars only. Same single-price XTR rules. Unproven until the fixture accepts the argument."
+    },
+    {
+      "id": "business-profile-card",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [
+        "business-connection",
+        "business-rights-gate"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api#businessconnection"
+      ],
+      "note": "Read or update the business profile only when rights allow it."
+    },
+    {
+      "id": "business-read-state",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [
+        "business-connection"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api#businessconnection"
+      ],
+      "note": "readBusinessMessage checkpoint. No gift or Stars transfer."
+    },
+    {
+      "id": "business-rights-gate",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "primitive",
+      "category": "bot",
+      "role": "primitive",
+      "jobs": [
+        "access"
+      ],
+      "runtime": "native",
+      "deps": [
+        "business-connection"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api#businessconnection"
+      ],
+      "note": "Fail closed on BusinessBotRights. admin-acl cannot answer this. It reads Telegram chat admins."
+    },
+    {
+      "id": "business-star-balance",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "primitive",
+      "category": "payments",
+      "role": "primitive",
+      "jobs": [
+        "payments"
+      ],
+      "runtime": "native",
+      "deps": [
+        "business-connection",
+        "business-rights-gate"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api#businessconnection",
+        "https://core.telegram.org/bots/api#getmystarbalance"
+      ],
+      "aka": [
+        "business-bot-commerce-ledger"
+      ],
+      "note": "getBusinessAccountStarBalance. Distinct from the bot own star-balance-read. No transfer method."
+    },
+    {
+      "id": "business-star-transfer",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "payments",
+      "role": "product",
+      "jobs": [
+        "payments"
+      ],
+      "runtime": "native",
+      "deps": [
+        "business-star-balance",
+        "idempotency-lease"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api#businessconnection",
+        "https://core.telegram.org/bots/api-changelog"
+      ],
+      "note": "transferBusinessAccountStars moves value. Do not implement beside a balance read."
+    },
+    {
+      "id": "business-story-post",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "publishing"
+      ],
+      "runtime": "native",
+      "deps": [
+        "business-connection",
+        "business-rights-gate"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api#businessconnection",
+        "https://core.telegram.org/bots/api-changelog"
+      ],
+      "note": "Business story publish. Unproven on this SDK surface."
+    },
+    {
+      "id": "cas-join-screen",
+      "status": "planned",
+      "phase": 3,
+      "kind": "adapter",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "moderation"
+      ],
+      "runtime": "provider",
+      "deps": [
+        "join-request-queue",
+        "outbound-json-client"
+      ],
+      "sources": [
+        "https://missrose.org/docs/anti-spam/locks/"
+      ],
+      "note": "Optional injected reputation lookup. No network host is hard-coded."
+    },
+    {
+      "id": "chat-member-tag",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "moderation"
+      ],
+      "runtime": "native",
+      "deps": [
+        "admin-acl"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api-changelog"
+      ],
+      "note": "Member tag method is unproven in this fixture."
+    },
+    {
+      "id": "checklist-tracker",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [
+        "admin-acl"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api#sendchecklist",
+        "https://core.telegram.org/bots/api-changelog"
+      ],
+      "aka": [
+        "business-checklist"
+      ],
+      "note": "sendChecklist and checklist task updates. Unproven on this repo sdk/api. Business checklists are the same block with business_connection_id, not a second implementation."
+    },
+    {
+      "id": "chunked-batch-runner",
+      "status": "planned",
+      "phase": 3,
+      "kind": "primitive",
+      "category": "operations",
+      "role": "primitive",
+      "jobs": [
+        "scheduling"
+      ],
+      "runtime": "host-triggered",
+      "deps": [
+        "watermark-cursor"
+      ],
+      "sources": [
+        "https://github.com/DaYzTm/telegram-serverless-limits",
+        "https://github.com/Peshkes/tgcloud-cron"
+      ],
+      "note": "One bounded chunk per invocation. The next chunk needs another host call."
+    },
+    {
+      "id": "community-link-event",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "growth"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/api-changelog"
+      ],
+      "note": "Community-link update this repository has not observed."
+    },
+    {
+      "id": "consent-broadcast",
+      "status": "planned",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "host-triggered",
+      "deps": [
+        "subscriber-preferences",
+        "outbox-lease",
+        "bot-api-retry",
+        "delivery-suppression"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/faq#broadcasting-to-users",
+        "https://github.com/Peshkes/tgcloud-cron"
+      ],
+      "aka": [
+        "consent-broadcast-campaign"
+      ],
+      "peers": [
+        "scheduled-drain"
+      ],
+      "note": "Restartable send that re-checks opt-in and suppression before each message. subscriber-preferences does not send. Nothing inside the isolate wakes the next page."
+    },
+    {
+      "id": "crm-sheet-sync",
+      "status": "planned",
+      "phase": 3,
+      "kind": "adapter",
+      "category": "operations",
+      "role": "product",
+      "jobs": [
+        "automation"
+      ],
+      "runtime": "provider",
+      "deps": [
+        "outbound-json-client",
+        "outbox-lease",
+        "idempotency-lease"
+      ],
+      "sources": [
+        "https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html"
+      ],
+      "peers": [
+        "lead-intake"
+      ],
+      "note": "Push a lead or booking row to an allowlisted HTTPS API. The provider credentials stay in the operator module."
+    },
+    {
+      "id": "direct-message-topic",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/api-changelog"
+      ],
+      "note": "Channel direct-message topics. Not support-desk and not private-topic-router."
+    },
+    {
+      "id": "draft-reply",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [
+        "bot-api-retry",
+        "html-format"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api#sendmessagedraft",
+        "https://core.telegram.org/bots/api-changelog"
+      ],
+      "aka": [
+        "streamed-reply",
+        "ai-reply-streamer",
+        "message-draft-stop"
+      ],
+      "note": "sendMessageDraft is not in this repo SDK fixture. Private-chat drafts only, with editMessageText as the fallback that can be emulated today. Stay inside one request budget."
+    },
+    {
+      "id": "ephemeral-reply",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/api-changelog"
+      ],
+      "note": "Ephemeral reply method is unproven here. ephemeral-message-gc deletes ordinary messages and does not depend on this."
+    },
+    {
+      "id": "feed-poller-cursor",
+      "status": "planned",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "operations",
+      "role": "product",
+      "jobs": [
+        "publishing"
+      ],
+      "runtime": "host-triggered",
+      "deps": [
+        "outbound-json-client",
+        "watermark-cursor",
+        "outbox-lease"
+      ],
+      "sources": [
+        "https://github.com/simonneutert/telegram-rss-feed",
+        "https://github.com/Peshkes/tgcloud-cron"
+      ],
+      "note": "Conditional GET and a seen-id cursor. The schedule is the external waker named in the founding note."
+    },
+    {
+      "id": "file-delivery-bridge",
+      "status": "planned",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "media"
+      ],
+      "runtime": "provider",
+      "deps": [
+        "mini-app-authz",
+        "media-intake"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/webapps",
+        "https://core.telegram.org/bots/serverless"
+      ],
+      "aka": [
+        "file-download-prompt"
+      ],
+      "note": "Short-lived download ticket. Never build an api.telegram.org file URL with the bot token. Bytes over the 20 MiB getFile cap need the operator own HTTPS store."
+    },
+    {
+      "id": "gift-send-record",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "payments",
+      "role": "product",
+      "jobs": [
+        "payments"
+      ],
+      "runtime": "native",
+      "deps": [
+        "idempotency-lease",
+        "operation-journal",
+        "star-balance-read"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api#sendgift"
+      ],
+      "note": "sendGift spends the bot Stars balance. Idempotent lease before the call. Emulation only until a spend budget exists. Not a user-pays invoice."
+    },
+    {
+      "id": "giveaway-record",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "growth"
+      ],
+      "runtime": "native",
+      "deps": [
+        "idempotency-lease",
+        "operation-journal"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api#giveaway",
+        "https://core.telegram.org/bots/api-changelog"
+      ],
+      "aka": [
+        "giveaway-tracker"
+      ],
+      "note": "Native giveaway updates. Record winners. Do not draw a second winner list for a Telegram-run giveaway."
+    },
+    {
+      "id": "guard-join-webapp",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "access"
+      ],
+      "runtime": "native",
+      "deps": [
+        "join-request-queue"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/webapps",
+        "https://core.telegram.org/bots/api-changelog"
+      ],
+      "note": "sendChatJoinRequestWebApp and chat_join_request_query_id from Bot API 10.1. join-request-queue covers the classic update first."
+    },
+    {
+      "id": "guest-query-reply",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/api-changelog"
+      ],
+      "note": "answerGuestQuery is not in the local SDK fixture."
+    },
+    {
+      "id": "inbound-webhook-inbox",
+      "status": "planned",
+      "phase": 3,
+      "kind": "adapter",
+      "category": "operations",
+      "role": "primitive",
+      "jobs": [
+        "automation"
+      ],
+      "runtime": "provider",
+      "deps": [
+        "idempotency-lease"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/serverless"
+      ],
+      "note": "Verify a signed external event. Public endpoints require initData, so the HTTP listener is a host bridge that then calls tgcloud run. Not a Stripe or fiat payment stack."
+    },
+    {
+      "id": "live-photo-media",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "media"
+      ],
+      "runtime": "native",
+      "deps": [
+        "media-intake"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api-changelog"
+      ],
+      "note": "Live photo input is unproven. media-intake stays the supported intake path."
+    },
+    {
+      "id": "managed-bot-token",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "primitive",
+      "category": "operations",
+      "role": "primitive",
+      "jobs": [
+        "access"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/api-changelog"
+      ],
+      "note": "Managed bot token APIs are unproven. Do not log or persist a token the isolate is not supposed to see."
+    },
+    {
+      "id": "mini-app-origin-guard",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "primitive",
+      "category": "mini-app",
+      "role": "primitive",
+      "jobs": [
+        "client-shell"
+      ],
+      "runtime": "native",
+      "deps": [
+        "mini-app-launch-guard"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api-changelog",
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "note": "Non-origin Mini App methods were locked by default on 20 July 2026. This repository has not live-checked that lock. Do not claim a browser test covers it."
+    },
+    {
+      "id": "oauth-pkce-broker",
+      "status": "planned",
+      "phase": 3,
+      "kind": "adapter",
+      "category": "operations",
+      "role": "primitive",
+      "jobs": [
+        "access"
+      ],
+      "runtime": "provider",
+      "deps": [
+        "outbound-json-client",
+        "kv-ttl-store",
+        "sealed-field-crypto"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "note": "PKCE verifier and token exchange. The redirect cannot target a Serverless endpoint. Use a Mini App return or an external callback."
+    },
+    {
+      "id": "owner-invite-access",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "growth"
+      ],
+      "runtime": "native",
+      "deps": [
+        "chat-membership-lifecycle"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api-changelog"
+      ],
+      "note": "Bot API 10.5 botinvite link and WriteAccessAllowed.inviter. Unproven in this fixture."
+    },
+    {
+      "id": "paid-message-price",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "payments",
+      "role": "product",
+      "jobs": [
+        "payments"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/api-changelog"
+      ],
+      "note": "Paid-message pricing is a newer Stars surface this repository has not called. Keep it out of stars-catalog-orders until a fixture exists."
+    },
+    {
+      "id": "poll-revision",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [
+        "poll-vote-tracker"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api-changelog",
+        "https://core.telegram.org/bots/api#sendpoll"
+      ],
+      "note": "Bot API 9.6 multiple correct options, revoting, and user-added options. poll-vote-tracker keeps one latest non-anonymous vote until this is proven."
+    },
+    {
+      "id": "premium-gift-record",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "payments",
+      "role": "product",
+      "jobs": [
+        "payments"
+      ],
+      "runtime": "native",
+      "deps": [
+        "idempotency-lease",
+        "operation-journal",
+        "star-balance-read"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api#sendgift"
+      ],
+      "note": "giftPremiumSubscription is a separate spend from sendGift. Same lease and no live spend from a fixture."
+    },
+    {
+      "id": "prepared-chat-picker",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [
+        "chat-shared"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api-changelog"
+      ],
+      "note": "savePreparedKeyboardButton and requestChat from Bot API 9.6. chat-shared already covers the users_shared and chat_shared results."
+    },
+    {
+      "id": "private-topic-router",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/api-changelog"
+      ],
+      "note": "Private-chat topics from Bot API 9.3, with later sidebar changes. support-desk is a forum supergroup."
+    },
+    {
+      "id": "realtime-relay-ticket",
+      "status": "planned",
+      "phase": 3,
+      "kind": "adapter",
+      "category": "operations",
+      "role": "primitive",
+      "jobs": [
+        "collaboration"
+      ],
+      "runtime": "provider",
+      "deps": [
+        "mini-app-authz",
+        "mini-app-launch-context"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/serverless",
+        "https://core.telegram.org/bots/webapps"
+      ],
+      "note": "Mint a short-lived room ticket for an external WebSocket relay. tgcloud isolates cannot hold a socket. Do not describe this as native realtime."
+    },
+    {
+      "id": "reminder-outbox",
+      "status": "planned",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "operations",
+      "role": "product",
+      "jobs": [
+        "scheduling"
+      ],
+      "runtime": "host-triggered",
+      "deps": [
+        "outbox-lease"
+      ],
+      "sources": [
+        "https://github.com/Peshkes/tgcloud-cron",
+        "https://github.com/DigitalJacob/booking_bot"
+      ],
+      "aka": [
+        "booking-reminder-dispatch"
+      ],
+      "peers": [
+        "booking-slots",
+        "scheduled-drain"
+      ],
+      "note": "Reminder rows with cancel on release. Delivery waits for an external drain or a later user update. No cron API."
+    },
+    {
+      "id": "rich-block-builder",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "primitive",
+      "category": "bot",
+      "role": "primitive",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [
+        "html-format"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api-changelog"
+      ],
+      "note": "Rich message block builder for an unproven send method. html-format remains the supported formatter."
+    },
+    {
+      "id": "rich-message-draft",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [
+        "html-format",
+        "bot-api-retry"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api-changelog"
+      ],
+      "note": "sendRichMessage is a Bot API 9+ method this repository has not called. Do not ship a wrapper as the only behavior until a fixture lists it."
+    },
+    {
+      "id": "scheduled-drain",
+      "status": "planned",
+      "phase": 3,
+      "kind": "primitive",
+      "category": "operations",
+      "role": "primitive",
+      "jobs": [
+        "scheduling"
+      ],
+      "runtime": "host-triggered",
+      "deps": [
+        "outbox-lease",
+        "idempotency-lease"
+      ],
+      "sources": [
+        "https://github.com/Peshkes/tgcloud-cron",
+        "https://core.telegram.org/bots/serverless"
+      ],
+      "aka": [
+        "cron-drain-bridge",
+        "cron-dispatch-contract"
+      ],
+      "note": "Authenticated tgcloud run drain with a time budget. It does not contain a scheduler. Endpoints still reject anonymous HTTP."
+    },
+    {
+      "id": "scheduled-publish",
+      "status": "planned",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "operations",
+      "role": "product",
+      "jobs": [
+        "publishing",
+        "scheduling"
+      ],
+      "runtime": "host-triggered",
+      "deps": [
+        "operator-publish",
+        "outbox-lease"
+      ],
+      "sources": [
+        "https://github.com/Peshkes/tgcloud-cron"
+      ],
+      "peers": [
+        "scheduled-drain"
+      ],
+      "note": "Rows an external waker drains into operator-publish. Not a clock inside the block."
+    },
+    {
+      "id": "shared-widget-data",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "collaboration"
+      ],
+      "runtime": "native",
+      "deps": [
+        "widget-query"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api-changelog"
+      ],
+      "note": "Shared widget payload. Blocked on the same SDK probe as widget-query."
+    },
+    {
+      "id": "subscription-period-event",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "payments",
+      "role": "product",
+      "jobs": [
+        "payments"
+      ],
+      "runtime": "native",
+      "deps": [
+        "stars-subscriptions"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api-changelog",
+        "https://core.telegram.org/bots/api#createinvoicelink"
+      ],
+      "note": "BotSubscriptionUpdated from 14 July 2026 is not handled by the eight payment blocks. The supported period remains 2592000. Do not invent another interval when the event arrives."
+    },
+    {
+      "id": "suggested-post-review",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "community",
+      "role": "product",
+      "jobs": [
+        "publishing"
+      ],
+      "runtime": "native",
+      "deps": [
+        "editorial-queue",
+        "admin-acl"
+      ],
+      "sources": [
+        "https://core.telegram.org/bots/api-changelog"
+      ],
+      "note": "Suggested posts and channel direct messages from 15 August 2025. editorial-queue is staff copy, not an outsider suggestion. Needs an update fixture."
+    },
+    {
+      "id": "ton-proof-verifier",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "mini-app",
+      "role": "product",
+      "jobs": [
+        "wallet"
+      ],
+      "runtime": "provider",
+      "deps": [
+        "mini-app-ton-connect",
+        "outbound-json-client",
+        "kv-ttl-store"
+      ],
+      "sources": [
+        "https://docs.ton.org/develop/dapps/ton-connect/sign"
+      ],
+      "aka": [
+        "ton-proof-token-gate",
+        "mini-app-ton-proof"
+      ],
+      "note": "One-time challenge, domain, timestamp, and Ed25519. crypto.subtle Ed25519 is unproven in the Serverless isolate. A missing public key needs an operator RPC. Never a substitute for Stars, and never Mini App login."
+    },
+    {
+      "id": "ton-wallet-card",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "wallet"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/api-changelog"
+      ],
+      "note": "Bot API 10.4 chat wallet card. Not mini-app-ton-connect and not ton-proof-verifier."
+    },
+    {
+      "id": "unique-gift-lookup",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "primitive",
+      "category": "payments",
+      "role": "primitive",
+      "jobs": [
+        "payments"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/api#sendgift",
+        "https://core.telegram.org/bots/api-changelog"
+      ],
+      "note": "Unique gift lookup. Read-only, still waiting on an SDK method list."
+    },
+    {
+      "id": "verification-badge",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "access"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/api-changelog"
+      ],
+      "note": "Verification badge APIs are unproven here. Not mini-app-authz."
+    },
+    {
+      "id": "widget-query",
+      "status": "verify-first",
+      "phase": 3,
+      "kind": "workflow",
+      "category": "bot",
+      "role": "product",
+      "jobs": [
+        "messaging"
+      ],
+      "runtime": "native",
+      "deps": [],
+      "sources": [
+        "https://core.telegram.org/bots/api-changelog"
+      ],
+      "note": "Production widgets are private-chat and protected. Inline widgets were not in production as of 9 November 2026. No fixture in this repo."
+    }
+  ],
+  "rejected": [
+    {
+      "id": "physical-shipping-checkout",
+      "reason": "Fiat provider_token, shipping_query, and tips are a second payment stack. Digital goods inside bots and Mini Apps stay on Stars. Shipping fields are ignored for XTR.",
+      "sources": [
+        "https://core.telegram.org/bots/api#sendinvoice",
+        "https://core.telegram.org/bots/payments-stars",
+        "https://telegram.org/tos/bot-developers"
+      ]
+    },
+    {
+      "id": "fiat-webhook-reconciler",
+      "reason": "Same Stars commitment. A Serverless endpoint cannot accept an unauthenticated provider webhook.",
+      "sources": [
+        "https://core.telegram.org/bots/payments-stars",
+        "https://core.telegram.org/bots/serverless"
+      ]
+    },
+    {
+      "id": "initdata-replay-freshness",
+      "aka": [
+        "mini-app-step-up-auth"
+      ],
+      "reason": "On Serverless, Telegram verifies initData before the endpoint. Re-checking the HMAC needs the bot token, which the isolate does not expose. auth_date has no official maximum age. Biometrics are not server auth.",
+      "sources": [
+        "https://core.telegram.org/bots/webapps",
+        "https://core.telegram.org/bots/serverless"
+      ]
+    },
+    {
+      "id": "moderation-action-log",
+      "reason": "Moderation audit rows belong in operation-journal. A second log would split the audit trail.",
+      "sources": [
+        "https://core.telegram.org/bots/serverless"
+      ]
+    },
+    {
+      "id": "message-kind-classifier",
+      "reason": "mod-locks already classifies the message kinds this would repeat.",
+      "sources": [
+        "https://core.telegram.org/bots/api"
+      ]
+    },
+    {
+      "id": "passport-pack",
+      "reason": "Telegram Passport is legacy KYC and a poor fit for a source block.",
+      "sources": [
+        "https://core.telegram.org/bots/api"
+      ]
+    },
+    {
+      "id": "attachment-menu-launch",
+      "reason": "Production attachment-menu launches are limited to major advertisers. Not a catalogue block. The chat object from that launch is not a general membership API.",
+      "sources": [
+        "https://core.telegram.org/bots/webapps"
+      ]
+    }
+  ],
+  "superseded": [
+    {
+      "id": "chat-notes-filters",
+      "replacedBy": [
+        "saved-notes",
+        "keyword-reply"
+      ],
+      "reason": "Rose notes and keyword replies are different jobs."
+    },
+    {
+      "id": "paid-media-ppv",
+      "replacedBy": [
+        "paid-media-offer",
+        "paid-media-purchase"
+      ],
+      "reason": "Sending paid media and recording purchased_paid_media are different updates. The 10000 cap in that proposal is stale."
+    },
+    {
+      "id": "paid-media-unlock",
+      "replacedBy": [
+        "paid-media-offer",
+        "paid-media-purchase"
+      ],
+      "reason": "Same split as paid-media-ppv."
+    },
+    {
+      "id": "stars-gifts-catalog",
+      "replacedBy": [
+        "gift-send-record",
+        "premium-gift-record",
+        "star-balance-read",
+        "business-gift-inventory"
+      ],
+      "reason": "A catalog, a premium spend, a balance read, and a business inventory do not share one idempotency boundary."
+    },
+    {
+      "id": "stars-gifts-rewards",
+      "replacedBy": [
+        "gift-send-record",
+        "premium-gift-record"
+      ],
+      "reason": "Gift send and Premium gift are separate spends."
+    },
+    {
+      "id": "mini-app-native-prompts",
+      "replacedBy": [
+        "contact-share",
+        "write-access-prompt",
+        "mini-app-qr-scanner",
+        "mini-app-share-prepared",
+        "mini-app-home-shortcut",
+        "mini-app-emoji-status"
+      ],
+      "reason": "Each prompt has a different version and a different failure. Client success is not server verification."
+    },
+    {
+      "id": "mini-app-location-sensors",
+      "replacedBy": [
+        "location-share",
+        "mini-app-location-bridge",
+        "mini-app-motion-sensors"
+      ],
+      "reason": "Keyboard location, LocationManager, and motion sensors are different APIs."
+    },
+    {
+      "id": "mini-app-chrome",
+      "replacedBy": [
+        "mini-app-action-bars",
+        "mini-app-back-nav",
+        "mini-app-fullscreen-layout"
+      ],
+      "reason": "Action bars, back navigation, and fullscreen do not share one version gate."
+    },
+    {
+      "id": "mini-app-chrome-lifecycle",
+      "replacedBy": [
+        "mini-app-action-bars",
+        "mini-app-back-nav",
+        "mini-app-fullscreen-layout"
+      ],
+      "reason": "Same split as mini-app-chrome."
+    },
+    {
+      "id": "native-picker-intake",
+      "replacedBy": [
+        "users-shared",
+        "chat-shared",
+        "contact-share"
+      ],
+      "reason": "User picker, chat picker, and phone contact have different spoofing checks."
+    },
+    {
+      "id": "shared-chat-context",
+      "replacedBy": [
+        "mini-app-launch-context",
+        "collaborative-room"
+      ],
+      "reason": "chat_instance does not prove membership or authenticate a user."
+    }
+  ],
+  "existingFollowUps": [
+    {
+      "id": "callback-router",
+      "gap": "Bot API 10.5 can deliver callback_query with inline_message_id and no message. The router binds actor and chat from message.",
+      "disposition": "Patch callback-router after a fixture. Do not add a second router.",
+      "source": "https://core.telegram.org/bots/api-changelog"
+    },
+    {
+      "id": "poll-vote-tracker",
+      "gap": "Stores one latest non-anonymous vote. Bot API 9.6 added multiple correct options, revoting, and user-added options.",
+      "disposition": "poll-revision",
+      "source": "https://core.telegram.org/bots/api-changelog"
+    },
+    {
+      "id": "stars-subscriptions",
+      "gap": "Does not handle BotSubscriptionUpdated. Code and live notes fix the period at 2592000 and the price at 1..10000.",
+      "disposition": "subscription-period-event",
+      "source": "https://core.telegram.org/bots/api#createinvoicelink"
+    },
+    {
+      "id": "stars-catalog-orders",
+      "gap": "Already sends exactly one LabeledPrice for XTR. A multi-row prices array is invalid for Stars.",
+      "disposition": "shopping-cart-checkout",
+      "source": "https://core.telegram.org/bots/api#sendinvoice"
+    },
+    {
+      "id": "subscriber-preferences",
+      "gap": "Stores opt-in topics and does not send a broadcast. An alias of broadcast onto this block would be false.",
+      "disposition": "consent-broadcast",
+      "source": "https://core.telegram.org/bots/faq#broadcasting-to-users"
+    },
+    {
+      "id": "mini-app-authz",
+      "gap": "Fail-closed when ctx.initData.user is missing. Keyboard-button and inline launches have empty initData.",
+      "disposition": "mini-app-launch-context",
+      "source": "https://core.telegram.org/bots/webapps"
+    },
+    {
+      "id": "mini-app-ton-connect",
+      "gap": "Shows a wallet session. It does not verify ton_proof.",
+      "disposition": "ton-proof-verifier",
+      "source": "https://docs.ton.org/develop/dapps/ton-connect/sign"
+    },
+    {
+      "id": "outbox-lease",
+      "gap": "Has no clock. Scheduling stays an external waker.",
+      "disposition": "scheduled-drain",
+      "source": "https://github.com/Peshkes/tgcloud-cron"
+    },
+    {
+      "id": "bot-api-retry",
+      "gap": "Classifies blocked, deactivated, and chat-not-found as terminal and does not store that fact.",
+      "disposition": "delivery-suppression",
+      "source": "https://core.telegram.org/bots/faq"
+    },
+    {
+      "id": "game-leaderboard",
+      "gap": "Rejects client-authored scores.",
+      "disposition": "game-session-nonce",
+      "source": "https://core.telegram.org/bots/games"
+    }
+  ],
+  "assemblies": [
+    {
+      "id": "first-bot",
+      "title": "First bot",
+      "phaseReady": 1,
+      "blocks": [
+        "command-catalog",
+        "start-deep-link",
+        "conversation-form",
+        "chat-membership-lifecycle",
+        "delivery-suppression",
+        "callback-router",
+        "html-format",
+        "inline-menu",
+        "locale-catalog",
+        "optimistic-session",
+        "lead-intake"
+      ]
+    },
+    {
+      "id": "group-bot",
+      "title": "Group bot",
+      "phaseReady": 2,
+      "blocks": [
+        "join-captcha",
+        "welcome-card",
+        "warn-ladder",
+        "join-request-queue",
+        "group-flood-guard",
+        "mod-locks",
+        "mod-blocklist",
+        "mod-report",
+        "admin-acl"
+      ]
+    },
+    {
+      "id": "stars-shop",
+      "title": "Stars shop",
+      "phaseReady": 2,
+      "blocks": [
+        "stars-catalog-orders",
+        "stars-checkout-bridge",
+        "stars-settlement-ledger",
+        "stars-entitlements",
+        "stars-refunds",
+        "inventory-sku-reservations",
+        "shopping-cart-checkout",
+        "promo-discount-codes",
+        "digital-asset-locker",
+        "license-key-pool"
+      ]
+    },
+    {
+      "id": "creator-desk",
+      "title": "Creator desk",
+      "phaseReady": 2,
+      "blocks": [
+        "editorial-queue",
+        "operator-publish",
+        "media-intake",
+        "media-group-collector",
+        "subscriber-preferences",
+        "paid-media-offer",
+        "paid-media-purchase"
+      ]
+    },
+    {
+      "id": "course",
+      "title": "Course",
+      "phaseReady": 2,
+      "blocks": [
+        "quiz-assessment",
+        "lesson-progress",
+        "homework-review-queue",
+        "completion-certificate-issuer",
+        "cohort-attendance-checkin",
+        "poll-vote-tracker"
+      ]
+    },
+    {
+      "id": "turn-game",
+      "title": "Turn-based game",
+      "phaseReady": 2,
+      "blocks": [
+        "game-leaderboard",
+        "game-session-nonce",
+        "turn-room",
+        "matchmaking-lobby",
+        "virtual-energy-bucket",
+        "dice-outcome"
+      ]
+    },
+    {
+      "id": "shared-mini-app",
+      "title": "Shared Mini App",
+      "phaseReady": 2,
+      "blocks": [
+        "mini-app-launch-context",
+        "mini-app-authz",
+        "mini-app-rpc",
+        "collaborative-room",
+        "room-delta-feed",
+        "mini-app-adaptive-poller"
+      ]
+    },
+    {
+      "id": "support-queue",
+      "title": "Support queue",
+      "phaseReady": 2,
+      "blocks": [
+        "support-desk",
+        "support-triage",
+        "support-macros",
+        "admin-acl"
+      ]
+    }
+  ],
+  "cataloguePlan": [
+    {
+      "step": 1,
+      "title": "Index only",
+      "action": "Add catalogue sidecars and aliases. The build writes catalogue-index.json. block.json, registry.json, and the lockfile stay on schemaVersion 1.",
+      "acceptance": "The 44 ids and category counts match the existing list. list --category payments still returns the same eight ids. Token queries hit the intended block. The token ton hits only mini-app-ton-connect. broadcast hits nothing."
+    },
+    {
+      "step": 2,
+      "title": "Site reads the index",
+      "action": "Group static shelves by the six categories, Payments first, then role, then id. JavaScript filters the index in place.",
+      "acceptance": "With JavaScript disabled, every current name is still in the HTML. A shared URL restores facets. Reset clears every facet."
+    },
+    {
+      "step": 3,
+      "title": "Allow fields on the manifest and strip them from the snapshot",
+      "action": "validateManifest gains an allowlist. The snapshot builder removes catalogue-only keys.",
+      "acceptance": "An unknown key still fails. schemaVersion stays 1. A parity test fails if an alias collides or a surface disagrees with the file tree."
+    },
+    {
+      "step": 4,
+      "title": "Scale fixture",
+      "action": "Generate 200 synthetic index rows that are not shipped blocks.",
+      "acceptance": "Measure index size, homepage weight, and filter time. Do not treat the unpublished gates as results."
+    },
+    {
+      "step": 5,
+      "title": "Agent query",
+      "action": "list --query uses the same tokenizer as the site and still omits file bodies.",
+      "acceptance": "The fixture queries return the same ids the site shows."
+    }
+  ]
+}
