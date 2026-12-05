@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createContext, SourceTextModule, SyntheticModule } from 'node:vm'
@@ -145,9 +146,21 @@ test('prepareLiveProject assembles all blocks, schema, allowlist, and Mini App o
     stderr: quiet,
     exit: false,
   })
-  assert.equal(status.exitCode, 0)
   assert.equal(status.result.blocks.length, 44)
-  assert.ok(status.result.blocks.every((block) => block.status === 'ok'))
+  const dormant = snapshot.blocks.flatMap((block) => block.files)
+    .filter((file) => file.path.startsWith('tgcloud/endpoints/'))
+  assert.deepEqual(
+    status.result.blocks.flatMap((block) => block.files)
+      .filter((file) => file.state !== 'ok').map((file) => file.path).sort(),
+    dormant.map((file) => file.path).sort(),
+  )
+  for (const file of dormant) {
+    const name = file.path.split('/').at(-1)
+    assert.equal(await readFile(join(out, 'live/unwired-endpoints', name), 'utf8'), file.content)
+  }
+  assert.deepEqual((await readdir(join(out, 'tgcloud/endpoints'))).sort(), [
+    'gramblocks_live_auth.js', 'gramblocks_live_migration.js', 'gramblocks_live_smoke.js',
+  ])
 
   const schemaSource = await readFile(join(out, 'tgcloud/schema.js'), 'utf8')
   assert.match(schemaSource, /export \{ gb/)
@@ -211,7 +224,7 @@ test('prepareLiveProject assembles all blocks, schema, allowlist, and Mini App o
         { resourceOwnerId: 1 },
         { initData: { user: { id: 4242 } } },
       ),
-    /owner|FORBIDDEN/i,
+    (error) => error.parameters.code === 'FORBIDDEN_OWNER' && Object.keys(error.parameters).length === 1,
   )
 })
 
@@ -251,6 +264,33 @@ test('additive schema mode writes next-step export file and smaller active schem
   const proof = JSON.parse(await readFile(join(out, 'live/migration-proof.json'), 'utf8'))
   assert.equal(proof.schemaMode, 'additive')
   assert.deepEqual(proof.additiveNextTables, result.additiveSchemaExports.map((item) => item.table))
+
+  const sqlite = new DatabaseSync(':memory:')
+  t.after(() => sqlite.close())
+  sqlite.exec('CREATE TABLE gb_live_migration_probe (actor_id INTEGER PRIMARY KEY, marker INTEGER NOT NULL)')
+  for (const { table } of result.activeSchemaExports) {
+    sqlite.exec(`CREATE TABLE "${table}" (id INTEGER)`)
+  }
+  const db = {
+    run: async (sql, args) => sqlite.prepare(sql).run(args),
+    get: async (sql, args) => sqlite.prepare(sql).get(args),
+    all: async (sql) => sqlite.prepare(sql).all(),
+  }
+  const probe = (action, id) => evaluateEndpoint(out, { action }, { initData: { user: { id } } }, {
+    db,
+    endpoint: 'gramblocks_live_migration',
+  })
+  await assert.rejects(probe('seed', 9002), /allowlist/i)
+  assert.equal((await probe('check', 9001)).sentinelPresent, false)
+  const seed = await probe('seed', 9001)
+  assert.equal(seed.sentinelPresent, true)
+  assert.equal(seed.catalogueTableCount, proof.activeExportCount)
+  for (const { table } of result.additiveSchemaExports) {
+    sqlite.exec(`CREATE TABLE "${table}" (id INTEGER)`)
+  }
+  const verified = await probe('check', 9001)
+  assert.equal(verified.sentinelPresent, true)
+  assert.equal(verified.catalogueTableCount, proof.totalExportCount)
 })
 
 test('temp out dir works when --out is omitted and env allowlist is set', async (t) => {
@@ -274,7 +314,11 @@ test('temp out dir works when --out is omitted and env allowlist is set', async 
  * @param {object} input
  * @param {object} ctx
  */
-async function evaluateAuthEndpoint(projectRoot, input, ctx) {
+function evaluateAuthEndpoint(projectRoot, input, ctx) {
+  return evaluateEndpoint(projectRoot, input, ctx, { endpoint: 'gramblocks_live_auth' })
+}
+
+async function evaluateEndpoint(projectRoot, input, ctx, { db, endpoint }) {
   class EndpointError extends Error {
     /**
      * @param {string} message
@@ -288,11 +332,12 @@ async function evaluateAuthEndpoint(projectRoot, input, ctx) {
   }
 
   const files = new Map()
-  for (const rel of [
+  for (const rel of new Set([
+    `tgcloud/endpoints/${endpoint}.js`,
     'tgcloud/endpoints/gramblocks_live_auth.js',
     'tgcloud/lib/gramblocks/mini-app-authz.js',
     'tgcloud/lib/gramblocks/live_allowlist.js',
-  ]) {
+  ])) {
     files.set(rel, await readFile(join(projectRoot, rel), 'utf8'))
   }
 
@@ -301,7 +346,7 @@ async function evaluateAuthEndpoint(projectRoot, input, ctx) {
     { name: 'live-auth', codeGeneration: { strings: false, wasm: false } },
   )
   const modules = new Map()
-  const sdk = { EndpointError, db: {}, api: {} }
+  const sdk = { EndpointError, db }
   modules.set(
     'sdk',
     new SyntheticModule(Object.keys(sdk), function () {
@@ -319,7 +364,7 @@ async function evaluateAuthEndpoint(projectRoot, input, ctx) {
   }
 
   const main = new SourceTextModule(
-    `import auth from ${JSON.stringify('tgcloud/endpoints/gramblocks_live_auth.js')};
+    `import auth from ${JSON.stringify(`tgcloud/endpoints/${endpoint}.js`)};
      export default auth;`,
     { context, identifier: 'live-auth-main' },
   )

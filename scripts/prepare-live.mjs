@@ -11,7 +11,7 @@
  * Allowlist may also come from GRAMBLOCKS_LIVE_ALLOWLIST.
  */
 
-import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, posix } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -218,10 +218,6 @@ export async function prepareLiveProject(options = {}) {
 
   const snapshot = await loadSnapshot(options)
   const blockIds = snapshot.blocks.map((block) => block.id).sort()
-  if (blockIds.length !== 44) {
-    throw new Error(`Expected 44 registry blocks, found ${blockIds.length}`)
-  }
-
   const schemaExports = collectSchemaTableExports(
     snapshot.blocks.flatMap((block) => block.files),
   )
@@ -256,6 +252,16 @@ export async function prepareLiveProject(options = {}) {
     throw new Error(`gramblocks add failed while preparing live project (exit ${install.exitCode})`)
   }
 
+  // The catalogue endpoints are application wiring examples. Keep them out of
+  // tgcloud/ until an individual workflow is configured for the test bot.
+  await mkdir(join(projectRoot, 'live/unwired-endpoints'))
+  for (const name of await readdir(join(projectRoot, 'tgcloud/endpoints'))) {
+    await rename(
+      join(projectRoot, 'tgcloud/endpoints', name),
+      join(projectRoot, 'live/unwired-endpoints', name),
+    )
+  }
+
   const written = []
   const write = async (rel, content) => {
     const abs = join(projectRoot, rel)
@@ -264,10 +270,11 @@ export async function prepareLiveProject(options = {}) {
     written.push(rel)
   }
 
-  await write('tgcloud/schema.js', renderCentralSchema(active))
+  await write('tgcloud/schema.js', renderCentralSchema(active, true))
   await write('tgcloud/lib/gramblocks/live_allowlist.js', renderAllowlistModule(allowlist))
   await write('tgcloud/endpoints/gramblocks_live_auth.js', renderAuthEndpoint())
   await write('tgcloud/endpoints/gramblocks_live_smoke.js', renderSmokeEndpoint(snapshot))
+  await write('tgcloud/endpoints/gramblocks_live_migration.js', renderMigrationEndpoint(schemaExports))
   await write('live-web/index.html', renderMiniAppHtml())
   await write('live-web/app.js', renderMiniAppScript())
   await write(
@@ -276,6 +283,7 @@ export async function prepareLiveProject(options = {}) {
       {
         schemaMode,
         expectedMigrateCharacter: 'additive_creates',
+        sentinelTable: 'gb_live_migration_probe',
         activeTables: active.map((item) => item.table),
         additiveNextTables: additive.map((item) => item.table),
         activeExportCount: active.length,
@@ -297,7 +305,8 @@ export async function prepareLiveProject(options = {}) {
       `schemaMode=${schemaMode}`,
       'No credentials are stored here. Remote actions require a dedicated bot token outside this tree.',
       'Auth probe: endpoints/gramblocks_live_auth (Mini App Serverless.call).',
-      'Smoke: endpoints/gramblocks_live_smoke via tgcloud run with synthetic --ctx only for logic checks.',
+      'Smoke and migration: use tgcloud run with the allowlisted synthetic --ctx. It proves SDK behavior only.',
+      'Catalogue endpoints are stored in live/unwired-endpoints and deliberately absent from the deployed project.',
       '',
     ].join('\n'),
   )
@@ -387,7 +396,7 @@ function renderTgcloudJsonc() {
 /**
  * @param {Array<{ symbol: string, from: string }>} exports
  */
-function renderCentralSchema(exports) {
+function renderCentralSchema(exports, includeProbe = false) {
   const lines = [
     '/**',
     ' * Generated central schema for GramBlocks live verification.',
@@ -398,6 +407,16 @@ function renderCentralSchema(exports) {
   ]
   for (const item of exports) {
     lines.push(`export { ${item.symbol} } from ${JSON.stringify(item.from)};`)
+  }
+  if (includeProbe) {
+    lines.push(
+      '',
+      "import { integer, table } from 'sdk/db';",
+      "export const gbLiveMigrationProbe = table('gb_live_migration_probe', {",
+      "  actorId: integer('actor_id').primaryKey(),",
+      "  marker: integer('marker').notNull(),",
+      '});',
+    )
   }
   lines.push('')
   return lines.join('\n')
@@ -488,20 +507,44 @@ function renderSmokeEndpoint(snapshot) {
  * local logic checks; platform-verified Mini App auth is endpoints/gramblocks_live_auth.
  */
 import { db } from 'sdk';
+import authorize from './gramblocks_live_auth.js';
 import { escapeHtml } from '../lib/gramblocks/html-format.js';
 ${importLines.join('\n')}
 
 /**
  * @returns {Promise<{ moduleLoad: true, sqlite: boolean, nonMoney: boolean }>}
  */
-export default async function gramblocksLiveSmoke() {
+export default async function gramblocksLiveSmoke(input, ctx) {
+  await authorize({}, ctx);
   const row = await db.get('SELECT 1 AS ok');
   const escaped = escapeHtml('<probe>&');
-  return {
-    moduleLoad: true,
-    sqlite: row?.ok === 1,
-    nonMoney: escaped === '&lt;probe&gt;&amp;',
-  };
+  if (row?.ok !== 1 || escaped !== '&lt;probe&gt;&amp;') throw new Error('Live smoke assertion failed');
+  return { moduleLoad: true, sqlite: true, nonMoney: true };
+}
+`
+}
+
+function renderMigrationEndpoint(exports) {
+  return `import { db, EndpointError } from 'sdk';
+import authorize from './gramblocks_live_auth.js';
+
+const expected = ${JSON.stringify(exports.map(({ table }) => table))};
+
+export default async function gramblocksLiveMigration(input, ctx) {
+  await authorize({}, ctx);
+  const actor = { ':actor_id': ctx.initData.user.id };
+  if (input?.action === 'seed') {
+    await db.run(
+      'INSERT INTO gb_live_migration_probe (actor_id, marker) VALUES (:actor_id, 1) ON CONFLICT(actor_id) DO NOTHING',
+      actor,
+    );
+  } else if (input?.action !== 'check') {
+    throw new EndpointError('Choose seed or check', { code: 'BAD_ACTION' });
+  }
+  const row = await db.get('SELECT marker FROM gb_live_migration_probe WHERE actor_id = :actor_id', actor);
+  const tables = await db.all("SELECT name FROM sqlite_schema WHERE type = 'table'");
+  const names = new Set(tables.map(({ name }) => name));
+  return { sentinelPresent: row?.marker === 1, catalogueTableCount: expected.filter((name) => names.has(name)).length };
 }
 `
 }

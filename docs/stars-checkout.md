@@ -23,7 +23,7 @@ export const catalog = defineStarsCatalog([{
 }])
 ```
 
-Add these named exports to `tgcloud/schema.js`. Review the schema change with `npx tgcloud migrate --dry-run --local`. Deploy and migrate on the dedicated bot before exposing checkout to users.
+Add these named exports to `tgcloud/schema.js`. Push the modules to a dedicated bot, review the deployed schema with `npx tgcloud migrate --dry-run`, and apply the reviewed additive migration before opening checkout. Follow the [live verification runbook](live-verification.md).
 
 ```js
 export { gbStarsOrders } from './lib/gramblocks/stars_orders_schema.js'

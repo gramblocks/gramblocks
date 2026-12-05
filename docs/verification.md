@@ -18,6 +18,8 @@ With a **CLI Access** token for a dedicated test bot supplied in `TGCLOUD_TOKEN`
 
 The smoke covers module resolution and a read-only SDK call. Test migrations, real Mini App authentication, and the actual Stars payment lifecycle on separate dedicated accounts or test infrastructure before claiming live compatibility for those workflows.
 
+The [live verification runbook](live-verification.md) lists the exact access and manual steps. The offline fixture builds a dedicated test app, composes the schema, and prepares a migration sentinel and an allowlisted Mini App auth probe.
+
 ## Release controls
 
 The repository and local npm tarball use the same source. The package is marked `private` until publication is explicitly decided. `npm pack` creates a testable artifact without publishing. Check `npm pack --dry-run`, the Node 22 and 24 CI jobs, and the generated site before changing visibility or publishing a package. Set the package provenance and credentials in the release environment after the npm scope is confirmed. Keep test credentials out of deploy configuration.

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { run } from '../lib/cli/index.js'
 
-if (!/^app\d+:.+$/s.test(process.env.TGCLOUD_TOKEN ?? '')) {
+if (!/^app\d+:\S+$/.test(process.env.TGCLOUD_TOKEN ?? '')) {
   throw new Error('Set TGCLOUD_TOKEN to the CLI Access token for a dedicated Serverless test bot.')
 }
 const snapshot = JSON.parse(await readFile(new URL('../dist/registry.json', import.meta.url), 'utf8'))
