@@ -3,7 +3,7 @@
   "name": "Admin ACL",
   "description": "Fail-closed administrator checks via live getChatMember, including required ChatAdministratorRights flags.",
   "category": "bot",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "dependencies": [],
   "integration": [
     "Copy tgcloud/lib/gramblocks/admin-acl.js into the project.",

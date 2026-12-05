@@ -3,7 +3,7 @@
   "name": "Lead Intake",
   "description": "Privacy-scoped Telegram lead intake with explicit consent, minimal storage, and idempotent event receipt.",
   "category": "bot",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "dependencies": [],
   "integration": [
     "Re-export gbLeadSubmissions from tgcloud/lib/gramblocks/lead-intake.schema.js in tgcloud/schema.js and run npx tgcloud migrate.",

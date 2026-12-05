@@ -3,7 +3,7 @@
  * Same rules as the browser module; kept separate so tgcloud has no web imports.
  */
 
-export const START_PARAM_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+export const START_PARAM_PATTERN = /^[A-Za-z0-9_-]{1,512}$/;
 
 /**
  * @param {unknown} raw

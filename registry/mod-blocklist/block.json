@@ -3,7 +3,7 @@
   "name": "Moderation blocklist",
   "description": "Match group message text and captions against per-chat literal or regex blocklist patterns with opt-in deletion.",
   "category": "community",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "dependencies": ["admin-acl"],
   "integration": [
     "Copy tgcloud/lib/gramblocks/mod-blocklist.js into the project.",

@@ -3,7 +3,7 @@
   "name": "Referral Attribution",
   "description": "Immutable first-touch referral attribution with self-referral rejection and code ownership checks.",
   "category": "community",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "dependencies": [],
   "integration": [
     "Re-export gbReferralCodes and gbReferralAttributions from tgcloud/lib/gramblocks/referral-attribution.schema.js in tgcloud/schema.js and run npx tgcloud migrate.",

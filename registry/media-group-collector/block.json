@@ -3,7 +3,7 @@
   "name": "Media group collector",
   "description": "Collect Telegram media_group_id album updates per chat and forum topic with bounded writes and explicit atomic flush.",
   "category": "bot",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "dependencies": [],
   "integration": [
     "Copy tgcloud/lib/gramblocks/media-group-collector.js and media-group-collector-schema.js; re-export gbMediaGroupItems from tgcloud/schema.js and migrate.",

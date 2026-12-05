@@ -3,7 +3,7 @@
   "name": "Bot API retry",
   "description": "Classifies Bot API failures using error_code and retry_after, with optional caller-driven deferred retry records.",
   "category": "operations",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "dependencies": [],
   "integration": [
     "Copy tgcloud/lib/gramblocks/bot-api-retry.js and bot-api-retry-schema.js; re-export gbBotApiRetries from tgcloud/schema.js and migrate.",

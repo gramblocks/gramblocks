@@ -3,7 +3,7 @@
   "name": "Editorial Queue",
   "description": "Role-authorized editorial approval queue with an explicit, idempotent channel publish boundary.",
   "category": "community",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "dependencies": [],
   "integration": [
     "Re-export gbEditorialActors and gbEditorialItems from tgcloud/lib/gramblocks/editorial-queue.schema.js in tgcloud/schema.js and run npx tgcloud migrate.",

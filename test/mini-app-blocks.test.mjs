@@ -451,6 +451,9 @@ describe("mini-app-theme-viewport", () => {
 describe("mini-app-start-param", () => {
   it("parses attribution from initData and query without granting auth", () => {
     assert.equal(validateStartParam("ref_alice").ok, true);
+    assert.equal(validateStartParam("x".repeat(512)).ok, true);
+    assert.equal(validateStartParam("x".repeat(513)).ok, false);
+    assert.equal(parseStartParamFromCtx({ initData: { start_param: "x".repeat(512) } }).ok, true);
     assert.equal(validateStartParam("bad value").ok, false);
     assert.equal(
       startParamFromSearch("?tgWebAppStartParam=camp_spring"),

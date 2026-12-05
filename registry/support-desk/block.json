@@ -3,7 +3,7 @@
   "name": "Support desk",
   "description": "Open per-user forum topics in a staff group, relay private messages, and admin-gate staff replies; topic close is opt-in.",
   "category": "community",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "dependencies": ["admin-acl", "html-format"],
   "integration": [
     "Install admin-acl and html-format first.",

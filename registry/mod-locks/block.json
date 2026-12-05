@@ -3,7 +3,7 @@
   "name": "Moderation locks",
   "description": "Classify group messages against per-chat content locks; optional deleteMessage is opt-in and requires upstream actor validation.",
   "category": "community",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "dependencies": ["admin-acl"],
   "integration": [
     "Copy tgcloud/lib/gramblocks/mod-locks.js into the project.",

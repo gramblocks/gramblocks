@@ -5,8 +5,8 @@
  * parameter. They are untrusted UI/analytics hints — never authorization.
  */
 
-/** Telegram start_param alphabet for Bot API deep links / startapp payloads. */
-export const START_PARAM_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+/** Telegram Mini App launch payload alphabet and length. */
+export const START_PARAM_PATTERN = /^[A-Za-z0-9_-]{1,512}$/;
 
 /**
  * @param {unknown} raw

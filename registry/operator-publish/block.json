@@ -3,7 +3,7 @@
   "name": "Operator publish",
   "description": "Standalone admin-ACL-gated channel/topic publish and live-post edit primitive with publish_key idempotency (no approval queue).",
   "category": "operations",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "dependencies": ["admin-acl", "html-format"],
   "integration": [
     "Install admin-acl and html-format first.",

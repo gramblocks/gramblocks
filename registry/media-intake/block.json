@@ -3,7 +3,7 @@
   "name": "Media intake",
   "description": "Validate Telegram file attachments against Bot API and policy bounds, resolve getFile paths safely, and cache file_unique_id/file_id metadata for reuse.",
   "category": "bot",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "dependencies": [],
   "integration": [
     "Copy tgcloud/lib/gramblocks/media-intake.js and media-intake-schema.js; re-export gbMediaAssets from tgcloud/schema.js and migrate.",

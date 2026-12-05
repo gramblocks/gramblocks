@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -100,6 +100,22 @@ async function invoke(argv, extra = {}) {
 }
 
 describe("gramblocks CLI audit fixes", () => {
+  it("installs new dependencies while updating an installed root", async (t) => {
+    const root = await makeProject();
+    t.after(() => rm(root, { recursive: true, force: true }));
+    assert.equal((await invoke(["add", "block-a"], { cwd: root })).exitCode, 0);
+    const registry = baseRegistry();
+    const [block] = registry.blocks;
+    block.version = "1.1.0";
+    block.dependencies = ["block-b"];
+    const result = await invoke(["update", "block-a"], { cwd: root, registry });
+    assert.equal(result.exitCode, 0, result.stderr);
+    assert.deepEqual(result.result.plan, ["block-b", "block-a"]);
+    const lock = JSON.parse(await readFile(path.join(root, ".gramblocks-lock.json"), "utf8"));
+    assert.equal(lock.blocks["block-a"].version, "1.1.0");
+    assert.equal(lock.blocks["block-b"].version, "1.0.0");
+  });
+
   it("rejects empty inline flag values", async () => {
     for (const argv of [
       ["list", "--category=", "--json"],

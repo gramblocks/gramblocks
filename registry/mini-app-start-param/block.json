@@ -3,7 +3,7 @@
   "name": "Mini App startapp attribution",
   "description": "Parses start_param / tgWebAppStartParam deep-link payloads into structured attribution without trusting them for authorization.",
   "category": "mini-app",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "dependencies": [],
   "integration": [
     "Copy gramblocks-web/mini-app-start-param.js into the Mini App and optionally tgcloud/lib/gramblocks/mini-app-start-param.js for endpoints.",
