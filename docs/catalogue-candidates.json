@@ -1131,7 +1131,7 @@
       "sources": [
         "https://core.telegram.org/bots/serverless"
       ],
-      "note": "One winner per update_id. An older watermark does not revive a duplicate delivery."
+      "note": "One active claim per update_id with recovery for interrupted claims. Accept distinct out-of-order updates."
     },
     {
       "id": "warn-ladder",
@@ -4952,8 +4952,8 @@
   "existingFollowUps": [
     {
       "id": "callback-router",
-      "gap": "Bot API 10.5 can deliver callback_query with inline_message_id and no message. The router binds actor and chat from message.",
-      "disposition": "Patch callback-router after a fixture. Do not add a second router.",
+      "gap": "The router exposes inline_message_id. Message-free callbacks need fixtures demonstrating that actor checks work and chat-bound routes deny access without a chat ID.",
+      "disposition": "Cover the existing callback-router behavior with message-free callback fixtures.",
       "source": "https://core.telegram.org/bots/api-changelog"
     },
     {

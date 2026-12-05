@@ -58,7 +58,7 @@ Keyboard `sendData` is `web-app-send-data`. A contact counts only when `message.
 
 A verify-first block waits for a fixture that names the method, then for the disposable-bot procedure. Emulation does not award `live`. Gift sends and business star transfers also wait for an explicit spend budget. `command-catalog` calls `setMyCommands` only. `bot-settings-snapshot` is the verify-first home for `setMySettings`.
 
-`callback-router` needs a later patch if a callback arrives with `inline_message_id` and no `message` (Bot API 10.5, 22 November 2026). That is a change to the existing block. `poll-vote-tracker` still stores one latest non-anonymous vote until `poll-revision` is proven against Bot API 9.6. The non-origin Mini App lock of 20 July 2026 is `mini-app-origin-guard` and has not been live-checked.
+`callback-router` already exposes `inline_message_id`. Add coverage for message-free callbacks and verify chat-bound routes deny access when a chat ID is unavailable. `poll-vote-tracker` still stores one latest non-anonymous vote until `poll-revision` is proven against Bot API 9.6. The non-origin Mini App lock of 20 July 2026 is `mini-app-origin-guard` and has not been live-checked.
 
 Ed25519 for `ton_proof` is unproven in the isolate. `ton-proof-verifier` may use a pure-JS fallback or an operator RPC, and it is not a Stars bypass. `mini-app-ton-connect` stays a wallet session UI.
 
@@ -85,7 +85,7 @@ One-to-one renames live in each candidate's `aka` array (59 aliases). The splits
 
 `subscriber-preferences` does not gain a broadcast alias. `referral-attribution` does not gain a commission alias. `inline-menu` does not answer inline queries. `persistent-rate-limit` does not mute a group. `required-channel-join` does not approve a join request. `mod-locks` does not welcome, captcha, or warn.
 
-Rejected, and absent from the candidate ids: `physical-shipping-checkout`, `fiat-webhook-reconciler`, `initdata-replay-freshness`, `mini-app-step-up-auth`, `moderation-action-log`, `message-kind-classifier`, `passport-pack`, `attachment-menu-launch`.
+The seven rejected proposals are `physical-shipping-checkout`, `fiat-webhook-reconciler`, `initdata-replay-freshness` (also proposed as `mini-app-step-up-auth`), `moderation-action-log`, `message-kind-classifier`, `passport-pack`, and `attachment-menu-launch`.
 
 ## Phase 1
 
@@ -103,8 +103,8 @@ Twelve blocks. Each one is native, planned, and testable with the current SQLite
 | `warn-ladder` | `admin-acl`, `operation-journal` | A non-admin cannot warn. A chat admin is not a target. Two warnings that cross the threshold punish once. |
 | `kv-ttl-store` | — | An expired key disappears on the next read. Two scopes with the same key do not collide. |
 | `outbox-dlq` | `outbox-lease` | A row that passes its retry cap is quarantined. Requeue is explicit. |
-| `update-dedup-guard` | — | The same `update_id` has one winner. An older watermark does not accept the duplicate. |
-| `mini-app-launch-context` | `mini-app-start-param` | Empty initData parses as a keyboard or inline launch and does not pass `mini-app-authz`. `chat_instance` is stored as a label and grants no membership. |
+| `update-dedup-guard` | — | A repeated `update_id` does not trigger concurrent work. An interrupted claim can recover. Distinct out-of-order updates still reach their handlers. |
+| `mini-app-launch-context` | `mini-app-start-param` | Empty initData leaves the user and launch source unknown and does not pass `mini-app-authz`. `chat_instance` labels a room without granting membership. |
 
 `update-kind-router` is phase 2 and should land before any new update kind, so a missing handler file is a test failure instead of a dropped update.
 
