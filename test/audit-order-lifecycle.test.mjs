@@ -38,17 +38,20 @@ async function copyDirRecursive(srcDir, dstDir) {
   }
 }
 
-for (const blockId of ['stars-catalog-orders', 'stars-checkout-bridge']) {
+for (const blockId of ['stars-catalog-orders', 'stars-checkout-bridge', 'stars-settlement-ledger', 'stars-subscriptions']) {
   await copyDirRecursive(path.join(REGISTRY_DIR, blockId, 'files'), assembledRoot);
 }
 
 const ordersMod = await import(pathToFileURL(path.join(assembledRoot, 'tgcloud/lib/gramblocks/stars_orders.js')).href);
 const checkoutMod = await import(pathToFileURL(path.join(assembledRoot, 'tgcloud/lib/gramblocks/stars_checkout.js')).href);
+const loadSchema = (name) => import(pathToFileURL(path.join(assembledRoot, `tgcloud/lib/gramblocks/stars_${name}_schema.js`)).href);
+const { gbStarsLedger } = await loadSchema('settlement');
+const { gbStarsSubscriptions } = await loadSchema('subscriptions');
 
 function setupHarness(t) {
   const sqliteDb = new DatabaseSync(':memory:');
   const duck = createSqliteDuckDb(sqliteDb);
-  duck.ensureTables([ordersMod.gbStarsOrders]);
+  duck.ensureTables([ordersMod.gbStarsOrders, gbStarsLedger, gbStarsSubscriptions]);
   const bot = createFakeBotApi();
   let nowSec = 1765000000;
   const now = () => nowSec;
@@ -594,6 +597,22 @@ test('a transport failure leaves issuance owned and same-key retries do not call
   assert.equal((await ordersMod.createStarsOrderAndInvoice(args)).issuance, 'unknown');
   assert.equal((await ordersMod.createStarsOrderAndInvoice(args)).issuance, 'in_progress');
   assert.equal(bot.calls.filter(({ method }) => method === 'createInvoiceLink').length, 1);
+});
+
+test('two distinct invoice keys cannot both authorize the same subscription', async (t) => {
+  const { bot, catalog, now } = setupHarness(t);
+  const args = { telegramUserId: 101, sku: 'sub_plus_30d', catalog, now };
+  const [left, right] = await Promise.all([
+    ordersMod.createStarsOrderAndInvoice({ ...args, idempotencyKey: 'subscription-a' }),
+    ordersMod.createStarsOrderAndInvoice({ ...args, idempotencyKey: 'subscription-b' }),
+  ]);
+  const answers = await Promise.all([
+    checkoutMod.handlePreCheckoutQuery(preCheckoutQuery('sub-a', left.order), { catalog, now }),
+    checkoutMod.handlePreCheckoutQuery(preCheckoutQuery('sub-b', right.order), { catalog, now }),
+  ]);
+  assert.equal(answers.filter(({ ok }) => ok).length, 1);
+  assert.equal(answers.find(({ ok }) => !ok).reason, 'subscription_checkout_blocked');
+  assert.equal(bot.calls.filter(({ method, params }) => method === 'answerPreCheckoutQuery' && params.ok).length, 1);
 });
 
 test('distinct pre-checkout queries cannot both approve, and a legacy pre_checked row is not released', async (t) => {

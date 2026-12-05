@@ -1,5 +1,5 @@
 import { api as sdkApi, db as sdkDb } from 'sdk';
-import { and, eq, inArray, isNull, or } from 'sdk/db';
+import { and, eq, inArray, isNull, or, sql } from 'sdk/db';
 import {
   STARS_CURRENCY,
   StarsOrderError,
@@ -398,6 +398,23 @@ export async function handlePreCheckoutQuery(
   }
 
   const restoreStatus = order.invoiceUrl ? 'invoice_issued' : 'created';
+  // Order claims fence the period before a successful payment creates a
+  // subscription row. Pending settlement keeps that fence through delivery.
+  const canStartSubscription = order.kind !== 'subscription' ? undefined : sql`
+    NOT EXISTS (
+      SELECT 1 FROM gb_stars_orders AS other
+      WHERE other.telegram_user_id = ${fromUserId} AND other.sku = ${order.sku}
+        AND other.kind = 'subscription' AND other.order_id <> ${orderId}
+        AND (other.status = 'pre_checked' OR (other.status = 'settled' AND EXISTS (
+          SELECT 1 FROM gb_stars_ledger
+          WHERE event_key = 'settlement:' || other.telegram_payment_charge_id AND grant_state = 'pending'
+        )))
+    ) AND NOT EXISTS (
+      SELECT 1 FROM gb_stars_subscriptions
+      WHERE subscription_key = ${`${fromUserId}:${order.sku}`}
+        AND order_id <> ${orderId} AND status <> 'revoked' AND current_period_end > ${now()}
+    )
+  `;
 
   async function finishReplayOrLostClaim() {
     const refreshed = await loadOrder(orderId);
@@ -432,6 +449,9 @@ export async function handlePreCheckoutQuery(
       }
       return answerApproved(orderId);
     }
+    if (canStartSubscription && OPEN_PRECHECKOUT_STATUSES.includes(refreshed.status)) {
+      return reject('subscription_checkout_blocked', 'A subscription for this item is active or has a pending checkout.', orderId);
+    }
     return reject('order_state_raced', 'Order status changed during checkout. Please try again.', orderId);
   }
 
@@ -454,6 +474,7 @@ export async function handlePreCheckoutQuery(
           or(isNull(gbStarsOrders.preCheckoutQueryId), eq(gbStarsOrders.preCheckoutQueryId, queryId)),
           isNull(gbStarsOrders.preCheckoutClaimToken),
           isNull(gbStarsOrders.preCheckoutAnswerIntent),
+          ...(canStartSubscription ? [canStartSubscription] : []),
         ),
       )
       .returning()
