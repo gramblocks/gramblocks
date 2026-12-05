@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="GramBlocks mark">
+  <title>GramBlocks interlocking block mark</title>
+  <path d="M4 4H40V20H20V44H40V60H4V4Z" fill="#232323"/>
+  <path d="M24 24H60V60H44V40H24V24Z" fill="#a1ffcb"/>
+  <rect x="44" y="4" width="16" height="16" fill="#232323"/>
+</svg>

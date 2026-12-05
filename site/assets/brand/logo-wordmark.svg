@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 64" width="320" height="64" role="img" aria-label="GramBlocks wordmark">
+  <title>GramBlocks</title>
+  <rect width="64" height="64" fill="#232323"/>
+  <path d="M8 8H38V21H21V43H38V56H8V8Z" fill="#ffffff"/>
+  <path d="M26 26H56V56H43V39H26V26Z" fill="#a1ffcb"/>
+  <rect x="43" y="8" width="13" height="13" fill="#ffffff"/>
+  <text x="82" y="43" fill="#232323" font-family="'Hanken Grotesk', 'Helvetica Neue', Arial, sans-serif" font-size="34" font-weight="600" letter-spacing="-1.2">GramBlocks</text>
+</svg>
