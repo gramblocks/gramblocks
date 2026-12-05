@@ -1,0 +1,20 @@
+{
+  "id": "support-desk",
+  "name": "Support desk",
+  "description": "Open per-user forum topics in a staff group, relay private messages, and admin-gate staff replies; topic close is opt-in.",
+  "category": "community",
+  "version": "0.1.0",
+  "dependencies": ["admin-acl", "html-format"],
+  "integration": [
+    "Install admin-acl and html-format first.",
+    "Copy tgcloud/lib/gramblocks/support-desk.js (and optional support-desk-schema.js) into the project.",
+    "Configure a forum-enabled staffChatId. In handlers/message.js: if chat.type === 'private', await relayUserToStaff({ apiInjected, store, message, staffChatId }); if message.message_thread_id is set in the staff chat, await relayStaffToUser({ apiInjected, store, message }).",
+    "Call closeSupportTicket with allowCloseTopic: true only when intentionally closing forum topics and actorValidated: true after identity checks."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#createforumtopic",
+    "https://core.telegram.org/bots/api#closeforumtopic",
+    "https://github.com/gramless/support"
+  ],
+  "verification": ["local", "emulation"]
+}

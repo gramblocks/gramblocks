@@ -1,0 +1,19 @@
+{
+  "id": "admin-acl",
+  "name": "Admin ACL",
+  "description": "Fail-closed administrator checks via live getChatMember, including required ChatAdministratorRights flags.",
+  "category": "bot",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Copy tgcloud/lib/gramblocks/admin-acl.js into the project.",
+    "Before any moderation or destructive Bot API call, await checkAdminAccess({ apiInjected: (m,p) => api[m](p), chatId, userId, required: ['can_restrict_members'] }) and abort when allowed is false.",
+    "Treat api_error, empty_member, and missing permission reasons as denial — never fall open."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#getchatmember",
+    "https://core.telegram.org/bots/api#chatmemberadministrator",
+    "https://core.telegram.org/bots/api#chatadministratorrights"
+  ],
+  "verification": ["local", "emulation"]
+}

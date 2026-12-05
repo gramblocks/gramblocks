@@ -1,0 +1,18 @@
+{
+  "id": "html-format",
+  "name": "HTML format",
+  "description": "Escape untrusted text and build Telegram HTML parse_mode fragments without leaking raw markup.",
+  "category": "bot",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Copy tgcloud/lib/gramblocks/html-format.js into the project.",
+    "Import { escapeHtml, bold, link, htmlMessage } from '../lib/gramblocks/html-format.js' wherever user- or admin-supplied text is sent with parse_mode: 'HTML'.",
+    "Never concatenate raw user input into HTML strings; pass it through escapeHtml or the tag helpers first."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#html-style",
+    "https://core.telegram.org/bots/api#formatting-options"
+  ],
+  "verification": ["local"]
+}

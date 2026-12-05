@@ -1,0 +1,19 @@
+{
+  "id": "required-channel-join",
+  "name": "Required channel join",
+  "description": "Fail-closed force-join gate that verifies live channel membership via getChatMember before admitting a user.",
+  "category": "community",
+  "version": "0.1.0",
+  "dependencies": ["admin-acl"],
+  "integration": [
+    "Install admin-acl first (shared isPresentMember helper).",
+    "Copy tgcloud/lib/gramblocks/required-channel-join.js into the project.",
+    "Before gated features: const result = await checkRequiredChannelJoins({ apiInjected: (m,p) => api[m](p), userId: message.from.id, channelIds: ['@YourChannel'] }); if (!result.ok) return api.sendMessage({ chat_id: message.chat.id, ...joinPrompt(channelIds) }).",
+    "Ensure the bot can call getChatMember on each channel (usually as a channel admin)."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#getchatmember",
+    "https://core.telegram.org/bots/api#chatmember"
+  ],
+  "verification": ["local", "emulation"]
+}

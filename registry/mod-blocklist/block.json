@@ -1,0 +1,19 @@
+{
+  "id": "mod-blocklist",
+  "name": "Moderation blocklist",
+  "description": "Match group message text and captions against per-chat literal or regex blocklist patterns with opt-in deletion.",
+  "category": "community",
+  "version": "0.1.0",
+  "dependencies": ["admin-acl"],
+  "integration": [
+    "Copy tgcloud/lib/gramblocks/mod-blocklist.js into the project.",
+    "Optionally copy mod-blocklist-schema.js and re-export gbModBlocklist from tgcloud/schema.js, then migrate.",
+    "Load patterns for the chat, then evaluateBlocklist / enforceBlocklist. Enable allowDelete only with actorValidated after upstream identity checks.",
+    "Add or remove patterns only after admin-acl checkAdminAccess succeeds."
+  ],
+  "sources": [
+    "https://missrose.org/docs/anti-spam/locks/",
+    "https://core.telegram.org/bots/api#deletemessage"
+  ],
+  "verification": ["local", "emulation"]
+}

@@ -1,0 +1,20 @@
+{
+  "id": "inline-menu",
+  "name": "Inline menu",
+  "description": "Build paginated inline keyboards whose callback_data stays within Telegram's 1..64 UTF-8 byte limit.",
+  "category": "bot",
+  "version": "0.1.0",
+  "dependencies": ["callback-router"],
+  "integration": [
+    "Install callback-router first so tgcloud/lib/gramblocks/callback-router.js is present.",
+    "Copy tgcloud/lib/gramblocks/inline-menu.js into the project.",
+    "Call buildMenuPage({ menuId, items, page }) and pass reply_markup to api.sendMessage or api.editMessageReplyMarkup.",
+    "Register callback-router routes 'mnu' (item select) and 'mnv' (pagination) and decode payloads with decodeItemPayload / decodePagePayload."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#inlinekeyboardmarkup",
+    "https://grammy.dev/plugins/menu",
+    "https://core.telegram.org/bots/features"
+  ],
+  "verification": ["local"]
+}

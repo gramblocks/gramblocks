@@ -1,0 +1,20 @@
+{
+  "id": "mod-report",
+  "name": "Moderation reports",
+  "description": "Accept user reports and route them to a configured staff chat, with admin-gated close actions over callback_query.",
+  "category": "community",
+  "version": "0.1.0",
+  "dependencies": ["admin-acl", "html-format", "callback-router"],
+  "integration": [
+    "Install admin-acl, html-format, and callback-router first.",
+    "Copy tgcloud/lib/gramblocks/mod-report.js (and optional mod-report-schema.js) into the project.",
+    "On /report (optionally as reply): draftReportFromMessage then submitReport({ apiInjected, store, draft, staffChatId }).",
+    "Register callback route 'rpt' to call handleReportStaffAction with originChatId set to the moderated group, not a client-supplied value."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#sendmessage",
+    "https://core.telegram.org/bots/api#callbackquery",
+    "https://missrose.org/docs/getting-started/"
+  ],
+  "verification": ["local", "emulation"]
+}

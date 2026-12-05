@@ -1,0 +1,20 @@
+{
+  "id": "mod-locks",
+  "name": "Moderation locks",
+  "description": "Classify group messages against per-chat content locks; optional deleteMessage is opt-in and requires upstream actor validation.",
+  "category": "community",
+  "version": "0.1.0",
+  "dependencies": ["admin-acl"],
+  "integration": [
+    "Copy tgcloud/lib/gramblocks/mod-locks.js into the project.",
+    "Optionally copy mod-locks-schema.js and re-export gbModLocks from tgcloud/schema.js, then migrate.",
+    "In handlers/message.js: load locks for message.chat.id, call evaluateLocks / enforceLocks with actorIsAdmin from admin-acl. Set allowDelete: true only when intentionally enabling destructive deletes and actorValidated: true after identity checks.",
+    "Mutate lock sets only after checkAdminAccess succeeds for can_restrict_members (or creator)."
+  ],
+  "sources": [
+    "https://missrose.org/docs/anti-spam/locks/",
+    "https://core.telegram.org/bots/api#deletemessage",
+    "https://core.telegram.org/bots/api#message"
+  ],
+  "verification": ["local", "emulation"]
+}
