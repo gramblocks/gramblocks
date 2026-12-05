@@ -11,6 +11,7 @@ import { gbStarsOrders } from './stars_orders_schema.js';
 import { lookupOfficialStarRefund, refundEventKey, settlementEventKey } from './stars_settlement.js';
 import { gbStarsLedger } from './stars_settlement_schema.js';
 import { revokeEntitlementByCharge } from './stars_entitlements.js';
+import { revokeSubscriptionByCharge } from './stars_subscriptions.js';
 import { reverseUsageForRefund } from './stars_usage.js';
 import { gbStarsRefunds } from './stars_refunds_schema.js';
 
@@ -49,20 +50,6 @@ async function markOrderRefundedForCharge({ orderId, telegramUserId, chargeId, n
     .run();
 }
 
-const AMBIGUOUS_REFUND_CODES = new Set([
-  'ETIMEDOUT',
-  'ECONNRESET',
-  'ECONNABORTED',
-  'EAI_AGAIN',
-  'ENETUNREACH',
-  'EPIPE',
-  'ABORT_ERR',
-  'ERR_NETWORK',
-  'UND_ERR_CONNECT_TIMEOUT',
-  'UND_ERR_HEADERS_TIMEOUT',
-  'UND_ERR_SOCKET',
-]);
-
 /**
  * Outcome of `refundStarPayment` is unknown, or Telegram already shows the charge
  * refunded. Do not call the method again until a verified event or official
@@ -72,17 +59,11 @@ const AMBIGUOUS_REFUND_CODES = new Set([
  * @returns {boolean}
  */
 function isAmbiguousBotRefundError(err) {
-  if (!err || typeof err !== 'object') {
-    return /timeout|timed out|network|econnreset|socket|fetch failed|aborted/i.test(String(err ?? ''));
-  }
-  if (err.ambiguous === true || err.refundAmbiguous === true) return true;
-  const code = err.code || err.cause?.code;
-  if (typeof code === 'string' && (AMBIGUOUS_REFUND_CODES.has(code) || code.startsWith('UND_ERR_'))) return true;
-  const status = err.error_code ?? err.status ?? err.statusCode;
-  if (status === 429 || (typeof status === 'number' && status >= 500)) return true;
-  const description = `${err.description || ''} ${err.message || ''}`;
-  if (/CHARGE_ALREADY_REFUNDED|already refunded/i.test(description)) return true;
-  return /timeout|timed out|network|econnreset|socket hang up|fetch failed|aborted/i.test(description);
+  if (err?.ambiguous === true || err?.refundAmbiguous === true) return true;
+  const status = err?.error_code ?? err?.code;
+  const description = `${err?.description ?? ''} ${err?.message ?? ''}`;
+  return !Number.isInteger(status) || status < 400 || status >= 500 ||
+    /CHARGE_ALREADY_REFUNDED|already refunded/i.test(description);
 }
 
 /**
@@ -119,9 +100,7 @@ function mergeEntitlementRows(...groups) {
 }
 
 /**
- * Subscription revoke lives in stars-subscriptions. Import it only when that
- * table is installed so a partial assembly without the block still boots.
- * Refunds own the call so a missing onRevoke cannot leave the subscription active.
+ * Subscription schema is optional for one-time stores.
  *
  * @param {Object} args
  */
@@ -129,7 +108,6 @@ async function applyInstalledSubscriptionRefund(args) {
   if (!(await tableExists(args.db, 'gb_stars_subscriptions'))) {
     return { revokedSubscriptions: [], revokedEntitlements: [], refundRoles: [] };
   }
-  const { revokeSubscriptionByCharge } = await import('./stars_subscriptions.js');
   return revokeSubscriptionByCharge(args);
 }
 
@@ -160,8 +138,7 @@ async function requireDurableRefundMarker(db, chargeId, telegramUserId) {
  * Complete idempotent local refund effects (ledger marker assumed present).
  * Subscription and usage effects run from the installed blocks after the marker
  * is durable. Caller `onRevoke` is extra integration and cannot skip those effects.
- * Usage reversal runs after `onRevoke` so a caller that performs it stays first;
- * a missing callback still claws credits back.
+ * Durable reversal precedes the application callback.
  * Safe to replay after mid-write failure.
  */
 async function completeLocalRefundEffects({
@@ -207,6 +184,16 @@ async function completeLocalRefundEffects({
     revokedByCharge,
   );
 
+  const usageReversal = await tableExists(db, 'gb_stars_credit_entries')
+    ? await reverseUsageForRefund({
+      telegramUserId,
+      sourceChargeId: chargeId,
+      reason,
+      now: () => nowSec,
+      db,
+    })
+    : null;
+
   if (typeof onRevoke === 'function') {
     await onRevoke({
       telegramUserId,
@@ -215,16 +202,7 @@ async function completeLocalRefundEffects({
       amountStars,
       reason,
       nowSec,
-    });
-  }
-
-  if (await tableExists(db, 'gb_stars_credit_entries')) {
-    await reverseUsageForRefund({
-      telegramUserId,
-      sourceChargeId: chargeId,
-      reason,
-      now: () => nowSec,
-      db,
+      usageReversal,
     });
   }
 
@@ -241,7 +219,7 @@ async function completeLocalRefundEffects({
  * @param {number} params.telegramUserId
  * @param {string} params.telegramPaymentChargeId
  * @param {string} [params.reason='merchant_refund']
- * @param {(ctx: { telegramUserId: number, telegramPaymentChargeId: string, orderId: string | null, amountStars: number, reason: string, nowSec: number }) => Promise<void> | void} [params.onRevoke]
+ * @param {(ctx: { telegramUserId: number, telegramPaymentChargeId: string, orderId: string | null, amountStars: number, reason: string, nowSec: number, usageReversal: object | null }) => Promise<void> | void} [params.onRevoke]
  * @param {() => number} [params.now]
  * @param {typeof sdkDb} [params.db]
  * @param {typeof sdkApi} [params.api]

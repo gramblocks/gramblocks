@@ -10,7 +10,7 @@
     "Settlement top-up wiring: inside `handleSuccessfulPayment`'s `onSettle`, call `await creditUsageFromSettlement({ telegramUserId: ctx.telegramUserId, sourceChargeId: ctx.telegramPaymentChargeId, units: item.units });`.",
     "Metered consumption wiring: call `await consumeUsageUnits({ telegramUserId, units: cost, requestId })` before serving metered AI/compute/API work; atomically appends a canonical `'applied'` or `'rejected'` snapshot row via `INSERT ... SELECT ... ON CONFLICT DO NOTHING RETURNING` so duplicate/rejected replays are idempotent and never overspend.",
     "Delayed & duplicate payment handling: `creditUsageFromSettlement` atomically validates a settled, non-refunded `settlement:<sourceChargeId>` row and settled `gb_stars_orders` row inside its single append-only `INSERT ... SELECT`, preventing double-credits across races or crashes.",
-    "Support & reconciliation boundary: `stars-refunds` calls `reverseUsageForRefund` after any caller `onRevoke`, so a missing callback still claws credits back. The reversal itself refuses to run until `refund:<sourceChargeId>` is durable, clamps balance at zero, and records exact `unrecoveredUnits`."
+    "stars-refunds calls reverseUsageForRefund before any caller onRevoke and passes usageReversal to that callback. The reversal requires a durable refund marker, clamps balance at zero, and records unrecovered units."
   ],
   "sources": [
     "https://core.telegram.org/bots/payments-stars",

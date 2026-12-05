@@ -37,6 +37,7 @@ for (const blockId of [
   'stars-catalog-orders',
   'stars-settlement-ledger',
   'stars-entitlements',
+  'stars-subscriptions',
   'stars-refunds',
   'stars-usage-metering',
 ]) {
@@ -739,7 +740,7 @@ test('refund reversals: atomic refund/scope validation, clamping, unrecovered un
   assert.equal(revRow.unrecovered_units, 30);
   assert.equal(revRow.balance_units, 0);
 
-  // Second refund (chg_rev_2, 50 units) when balance is 0, tested concurrently -> strictly 1 reversal, 1 duplicate
+  // The built-in reversal persists before any optional callback replay.
   await refundsMod.issueStarRefund({
     telegramUserId: 808,
     telegramPaymentChargeId: 'chg_rev_2',
@@ -759,9 +760,9 @@ test('refund reversals: atomic refund/scope validation, clamping, unrecovered un
       ]);
       const reversedOnes = [r2a, r2b].filter((r) => r.reversed);
       const duplicateOnes = [r2a, r2b].filter((r) => r.duplicate);
-      assert.equal(reversedOnes.length, 1);
-      assert.equal(duplicateOnes.length, 1);
-      assert.deepEqual(reversedOnes[0], {
+      assert.equal(reversedOnes.length, 0);
+      assert.equal(duplicateOnes.length, 2);
+      assert.deepEqual(ctx.usageReversal, {
         reversed: true,
         duplicate: false,
         clawedBackUnits: 0,

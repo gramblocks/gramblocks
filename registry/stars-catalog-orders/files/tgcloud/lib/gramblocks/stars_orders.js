@@ -607,12 +607,19 @@ async function performExternalIssue(orderRow, item, token, { mode, chatId, now, 
         throw new StarsOrderError('INVALID_INVOICE_URL', 'Bot API createInvoiceLink returned empty URL');
       }
     } else {
-      await api.sendInvoice({
+      const message = await api.sendInvoice({
         chat_id: chatId ?? orderRow.telegramUserId,
         ...params,
       });
+      if (!Number.isSafeInteger(message?.message_id) || message.message_id <= 0) {
+        throw new StarsOrderError('INVALID_INVOICE_MESSAGE', 'Bot API sendInvoice returned no message ID');
+      }
     }
   } catch (err) {
+    const code = err?.error_code ?? err?.code;
+    if (!Number.isInteger(code) || code < 400 || code >= 500) {
+      return { order: orderRow, invoiceUrl: null, reused: false, issuance: 'unknown', payable: false };
+    }
     try {
       await cancelClaimedIssue(db, orderRow.orderId, token, now());
     } catch {
@@ -650,6 +657,9 @@ async function performExternalIssue(orderRow, item, token, { mode, chatId, now, 
       };
     }
     const refreshed = await selectByOrderId(db, orderRow.orderId);
+    if (refreshed && TERMINAL_ORDER_STATUSES.has(refreshed.status)) {
+      return classifyStoredOrder(refreshed, mode);
+    }
     if (
       refreshed &&
       (refreshed.status === 'invoice_issued' || refreshed.status === 'pre_checked') &&

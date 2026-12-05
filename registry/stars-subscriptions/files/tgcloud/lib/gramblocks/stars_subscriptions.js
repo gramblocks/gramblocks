@@ -73,9 +73,13 @@ export async function applySubscriptionPayment(
   const orderId = settledCtx?.orderId;
   const chargeId = settledCtx?.telegramPaymentChargeId;
   const expDate = settledCtx?.subscriptionExpirationDate;
+  const first = settledCtx?.isFirstRecurring === true ? 1 : 0;
 
   if (typeof sku !== 'string' || sku.length === 0) {
     throw new StarsOrderError('INVALID_SKU', 'settledCtx.sku is required');
+  }
+  if (typeof orderId !== 'string' || !orderId || typeof chargeId !== 'string' || !chargeId) {
+    throw new StarsOrderError('INVALID_SUBSCRIPTION_PAYMENT', 'Subscription order and charge are required');
   }
   if (typeof entitlementId !== 'string' || entitlementId.length === 0) {
     throw new StarsOrderError('INVALID_ENTITLEMENT_ID', 'entitlementId is required');
@@ -118,21 +122,33 @@ export async function applySubscriptionPayment(
        SELECT 1 FROM "gb_stars_ledger"
        WHERE "event_key" = :settlementKey
          AND "telegram_user_id" = :userId
+         AND "order_id" = :orderId
+         AND "is_recurring" = 1
          AND "grant_state" NOT IN ('rejected', 'superseded_by_refund')
      )
      AND NOT EXISTS (
        SELECT 1 FROM "gb_stars_ledger"
        WHERE "event_key" = :refundKey
      )
+     AND (:first = 1 OR EXISTS (
+       SELECT 1 FROM gb_stars_subscriptions WHERE subscription_key = :subKey AND order_id = :orderId
+     ))
      ON CONFLICT("subscription_key") DO UPDATE SET
        "entitlement_id" = excluded."entitlement_id",
+       "order_id" = excluded."order_id",
+       "initial_charge_id" = CASE WHEN gb_stars_subscriptions.order_id = excluded.order_id
+         THEN gb_stars_subscriptions.initial_charge_id ELSE excluded.initial_charge_id END,
        "latest_charge_id" = excluded."latest_charge_id",
        "status" = 'active',
        "current_period_end" = excluded."current_period_end",
-       "renewal_count" = "gb_stars_subscriptions"."renewal_count" + 1,
+       "renewal_count" = CASE WHEN gb_stars_subscriptions.order_id = excluded.order_id
+         THEN gb_stars_subscriptions.renewal_count + 1 ELSE 1 END,
        "canceled_at" = NULL,
        "updated_at" = excluded."updated_at"
-     WHERE "gb_stars_subscriptions"."latest_charge_id" != excluded."latest_charge_id"
+     WHERE ("gb_stars_subscriptions"."order_id" != excluded."order_id" AND :first = 1
+           AND ("gb_stars_subscriptions"."status" = 'revoked' OR "gb_stars_subscriptions"."current_period_end" <= :nowSec))
+       OR ("gb_stars_subscriptions"."order_id" = excluded."order_id"
+       AND "gb_stars_subscriptions"."latest_charge_id" != excluded."latest_charge_id"
        AND "gb_stars_subscriptions"."current_period_end" <= excluded."current_period_end"
        AND NOT EXISTS (
          SELECT 1 FROM "gb_stars_ledger"
@@ -141,7 +157,7 @@ export async function applySubscriptionPayment(
              'refund:' || "gb_stars_subscriptions"."initial_charge_id",
              'refund:' || "gb_stars_subscriptions"."latest_charge_id"
            )
-       )
+       ))
      RETURNING *`,
     {
       ':subKey': subKey,
@@ -155,6 +171,7 @@ export async function applySubscriptionPayment(
       ':nowSec': nowSec,
       ':settlementKey': settlementKey,
       ':refundKey': refundKey,
+      ':first': first,
     },
   );
 
@@ -182,7 +199,7 @@ export async function applySubscriptionPayment(
     }
     const blocked = await db.get(
       `SELECT "subscription_key" AS "subscription_key" FROM "gb_stars_subscriptions"
-       WHERE "subscription_key" = :subKey
+       WHERE "subscription_key" = :subKey AND "order_id" = :orderId
          AND (
            EXISTS (
              SELECT 1 FROM "gb_stars_ledger"
@@ -195,7 +212,7 @@ export async function applySubscriptionPayment(
                AND "event_key" = 'refund:' || "gb_stars_subscriptions"."latest_charge_id"
            )
          )`,
-      { ':subKey': subKey },
+      { ':subKey': subKey, ':orderId': orderId },
     );
     if (blocked) {
       throw new StarsOrderError(
@@ -212,6 +229,11 @@ export async function applySubscriptionPayment(
         ':subKey': subKey,
       }),
     );
+
+  if (subscription?.orderId !== orderId) {
+    throw new StarsOrderError('SUBSCRIPTION_ORDER_MISMATCH',
+      'A different subscription is active or the initial test charge has not been applied');
+  }
 
   const entResult = await grantEntitlement({
     telegramUserId: userId,
@@ -395,6 +417,13 @@ export async function revokeSubscriptionByCharge({
       continue;
     }
 
+    const chargeColumn = role === 'initial' ? gbStarsSubscriptions.initialChargeId : gbStarsSubscriptions.latestChargeId;
+    const matches = and(
+      eq(gbStarsSubscriptions.subscriptionKey, sub.subscriptionKey),
+      eq(gbStarsSubscriptions.telegramUserId, userId),
+      eq(gbStarsSubscriptions.orderId, sub.orderId),
+      eq(chargeColumn, telegramPaymentChargeId),
+    );
     const updated = await db
       .update(gbStarsSubscriptions)
       .set({
@@ -402,20 +431,16 @@ export async function revokeSubscriptionByCharge({
         canceledAt: nowSec,
         updatedAt: nowSec,
       })
-      .where(
-        and(
-          eq(gbStarsSubscriptions.subscriptionKey, sub.subscriptionKey),
-          eq(gbStarsSubscriptions.telegramUserId, userId),
-          ne(gbStarsSubscriptions.status, 'revoked'),
-        ),
-      )
+      .where(and(matches, ne(gbStarsSubscriptions.status, 'revoked')))
       .returning()
       .run();
     revokedSubscriptions.push(...(updated ?? []));
+    if (!updated?.length && !await db.select().from(gbStarsSubscriptions).where(matches).get()) continue;
 
     const byId = await revokeEntitlementById({
       telegramUserId: userId,
       entitlementId: sub.entitlementId,
+      sourceOrderId: sub.orderId,
       reason,
       now: () => nowSec,
       db,

@@ -9,7 +9,7 @@ export const gbStarsEntitlements = table('gb_stars_entitlements', {
   telegramUserId: integer('telegram_user_id').notNull(),
   entitlementId: text('entitlement_id').notNull(),
   sourceChargeId: text('source_charge_id').notNull(),
-  rootChargeId: text('root_charge_id').notNull(),
+  rootChargeId: text('root_charge_id'),
   sourceOrderId: text('source_order_id').notNull(),
   status: text('status').notNull(),
   grantedAt: integer('granted_at').notNull(),

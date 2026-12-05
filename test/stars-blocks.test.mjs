@@ -291,7 +291,7 @@ test('stars-catalog-orders: enforces XTR currency, server pricing, <=128B payloa
   assert.ok(await ordersMod.getOrderForUser({ orderId: first.order.orderId, telegramUserId: 101 }));
 
   // Failed Bot API call marks order cancelled and surfaces error.
-  bot.setFailure('createInvoiceLink', new Error('Telegram 502'));
+  bot.setFailure('createInvoiceLink', Object.assign(new Error('Telegram refused the invoice'), { code: 400 }));
   await assert.rejects(
     () =>
       ordersMod.createStarsOrderAndInvoice({
@@ -787,7 +787,7 @@ test('stars-refunds: Bot API failure safety, cross-user guard, duplicate refund,
   );
 
   // Bot API failure during refund preserves user's entitlement and allows clean retry!
-  bot.setFailure('refundStarPayment', new Error('RATE_LIMIT'));
+  bot.setFailure('refundStarPayment', Object.assign(new Error('RATE_LIMIT'), { code: 429 }));
   await assert.rejects(
     () => refundsMod.issueStarRefund({ telegramUserId: 808, telegramPaymentChargeId: 'chg_refund_1', now }),
     /RATE_LIMIT/,
@@ -1017,11 +1017,7 @@ test('stars-usage-metering: settled-only top-ups, atomic conditional debits, con
     telegramPaymentChargeId: 'chg_usage_1',
     now,
     onRevoke: async (ctx) => {
-      const rev = await usageMod.reverseUsageForRefund({
-        telegramUserId: ctx.telegramUserId,
-        sourceChargeId: ctx.telegramPaymentChargeId,
-        now,
-      });
+      const rev = ctx.usageReversal;
       assert.equal(rev.reversed, true);
       assert.equal(rev.clawedBackUnits, 30);
       assert.equal(rev.unrecoveredUnits, 70);

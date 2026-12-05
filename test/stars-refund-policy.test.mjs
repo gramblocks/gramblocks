@@ -164,6 +164,9 @@ test('initial refund after renewal revokes current access; old renewal refund do
   assert.equal(beforeRead.sourceChargeId, 'renew_4101');
   assert.equal(beforeRead.isActive, true);
 
+  // A pre-upgrade entitlement has no root column value after an additive migration.
+  sqliteDb.prepare('UPDATE gb_stars_entitlements SET root_charge_id = NULL WHERE telegram_user_id = 4101').run();
+
   sqliteDb
     .prepare(
       `INSERT INTO gb_stars_ledger (
@@ -368,6 +371,22 @@ test('initial refund after renewal revokes current access; old renewal refund do
   });
   assert.equal(usageRefund.status, 'refunded');
   assert.equal((await usageMod.getUsageAccount({ telegramUserId: 4103 })).balanceUnits, 0);
+});
+
+test('a refunded subscription can be replaced by a new initial charge', async (t) => {
+  const { catalog, now } = setup(t);
+  const telegramUserId = 4110;
+  const options = { telegramUserId, sku: 'sub_plus_30d', catalog, now };
+  const old = await ordersMod.createStarsOrderAndInvoice(options);
+  await paySubscription(telegramUserId, old.order, 'old_charge', now() + 2592000, true, now);
+  await refundsMod.issueStarRefund({ telegramUserId, telegramPaymentChargeId: 'old_charge', now });
+  const next = await ordersMod.createStarsOrderAndInvoice(options);
+  await paySubscription(telegramUserId, next.order, 'next_charge', now() + 2592000, true, now);
+  const ent = await entitlementsMod.getEntitlement({ telegramUserId, entitlementId: 'plus_member', now });
+  assert.equal(ent.isActive, true);
+  assert.equal(ent.rootChargeId, 'next_charge');
+  await refundsMod.issueStarRefund({ telegramUserId, telegramPaymentChargeId: 'old_charge', now });
+  assert.equal((await entitlementsMod.getEntitlement({ telegramUserId, entitlementId: 'plus_member', now })).isActive, true);
 });
 
 test('ambiguous refund is not repeated; recovery uses a verified event or one bounded official window', async (t) => {

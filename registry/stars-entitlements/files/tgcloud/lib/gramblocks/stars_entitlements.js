@@ -1,11 +1,12 @@
 import { db as sdkDb } from 'sdk';
-import { and, desc, eq } from 'sdk/db';
+import { and, desc, eq, inArray } from 'sdk/db';
 import {
   StarsOrderError,
   assertTelegramUserId,
   defaultNowSeconds,
 } from './stars_orders.js';
 import { loadRefundChargeIds, refundEventKey, settlementEventKey } from './stars_settlement.js';
+import { gbStarsOrders } from './stars_orders_schema.js';
 import { gbStarsEntitlements } from './stars_entitlements_schema.js';
 
 export { gbStarsEntitlements };
@@ -70,14 +71,18 @@ function overlayRefundedEntitlement(projected, refundedIds) {
  * @param {number} nowSec
  */
 async function projectEntitlementsFailClosed(db, rows, nowSec) {
-  const chargeIds = [];
-  for (const row of rows) {
-    const normalized = normalizeEntitlementRow(row);
-    if (!normalized) continue;
-    chargeIds.push(normalized.sourceChargeId, normalized.rootChargeId);
-  }
+  const normalized = rows.map(normalizeEntitlementRow).filter(Boolean);
+  const legacyOrderIds = [...new Set(normalized.filter((row) => !row.rootChargeId).map((row) => row.sourceOrderId))];
+  const orders = legacyOrderIds.length
+    ? await db.select().from(gbStarsOrders).where(inArray(gbStarsOrders.orderId, legacyOrderIds)).all()
+    : [];
+  const canonical = new Map(orders.map((row) => [row.orderId, row.telegramPaymentChargeId]));
+  const projected = normalized.map((row) => projectEntitlement({
+    ...row, rootChargeId: row.rootChargeId ?? canonical.get(row.sourceOrderId) ?? row.sourceChargeId,
+  }, nowSec));
+  const chargeIds = projected.flatMap((row) => [row.sourceChargeId, row.rootChargeId]);
   const refundedIds = await loadRefundChargeIds(db, chargeIds);
-  return rows.map((row) => overlayRefundedEntitlement(projectEntitlement(row, nowSec), refundedIds));
+  return projected.map((row) => overlayRefundedEntitlement(row, refundedIds));
 }
 
 function projectEntitlement(row, nowSec) {
@@ -160,9 +165,12 @@ export async function grantEntitlement({
        "status", "granted_at", "expires_at", "revoked_at", "revoke_reason", "updated_at"
      )
      SELECT
-       :key, :userId, :entitlementId, :sourceChargeId, :sourceChargeId, :sourceOrderId,
+       :key, :userId, :entitlementId, :sourceChargeId,
+       COALESCE(o.telegram_payment_charge_id, :sourceChargeId), :sourceOrderId,
        'active', :nowSec, :expiresAt, NULL, NULL, :nowSec
-     WHERE EXISTS (
+     FROM gb_stars_orders AS o
+     WHERE o.order_id = :sourceOrderId AND o.telegram_user_id = :userId
+     AND EXISTS (
        SELECT 1 FROM "gb_stars_ledger"
        WHERE "event_key" = :settlementKey
          AND "telegram_user_id" = :userId
@@ -171,10 +179,11 @@ export async function grantEntitlement({
      )
      AND NOT EXISTS (
        SELECT 1 FROM "gb_stars_ledger"
-       WHERE "event_key" = :refundKey
+       WHERE "event_key" IN (:refundKey, 'refund:' || o.telegram_payment_charge_id)
      )
      ON CONFLICT("entitlement_key") DO UPDATE SET
        "source_charge_id" = excluded."source_charge_id",
+       "root_charge_id" = excluded."root_charge_id",
        "source_order_id" = excluded."source_order_id",
        "status" = 'active',
        "expires_at" = excluded."expires_at",
@@ -190,16 +199,11 @@ export async function grantEntitlement({
            AND excluded."expires_at" >= "gb_stars_entitlements"."expires_at"
          )
        )
-       AND NOT EXISTS (
-         SELECT 1 FROM "gb_stars_ledger"
-         WHERE "event_type" = 'refund'
-           AND "event_key" = 'refund:' || "gb_stars_entitlements"."root_charge_id"
-       )
-       AND NOT EXISTS (
+       AND ("gb_stars_entitlements"."source_order_id" != excluded."source_order_id" OR NOT EXISTS (
          SELECT 1 FROM "gb_stars_ledger"
          WHERE "event_type" = 'refund'
            AND "event_key" = 'refund:' || "gb_stars_entitlements"."source_charge_id"
-       )
+       ))
      RETURNING *`,
     {
       ':key': key,
@@ -277,15 +281,14 @@ export async function grantEntitlement({
     );
   }
 
-  const refundedIds = await loadRefundChargeIds(db, [existing.rootChargeId, existing.sourceChargeId]);
-  if (refundedIds.has(existing.rootChargeId) || refundedIds.has(existing.sourceChargeId)) {
+  const [entitlement] = await projectEntitlementsFailClosed(db, [existing], nowSec);
+  if (existing.sourceOrderId === sourceOrderId && entitlement.status === 'revoked') {
     throw new StarsOrderError(
       'REFUNDED_CHARGE_CANNOT_GRANT',
       `Cannot grant entitlement "${entitlementId}" after a refund of its initial or current charge`,
     );
   }
 
-  const [entitlement] = await projectEntitlementsFailClosed(db, [existing], nowSec);
   return {
     granted: false,
     duplicate: true,
@@ -344,6 +347,7 @@ export async function revokeEntitlementByCharge({
  * @param {Object} params
  * @param {number} params.telegramUserId
  * @param {string} params.entitlementId
+ * @param {string} [params.sourceOrderId] Require the entitlement to still be backed by this order
  * @param {string} [params.reason='refunded']
  * @param {() => number} [params.now]
  * @param {typeof sdkDb} [params.db]
@@ -352,6 +356,7 @@ export async function revokeEntitlementByCharge({
 export async function revokeEntitlementById({
   telegramUserId,
   entitlementId,
+  sourceOrderId,
   reason = 'refunded',
   now = defaultNowSeconds,
   db = sdkDb,
@@ -359,6 +364,11 @@ export async function revokeEntitlementById({
   const userId = assertTelegramUserId(telegramUserId);
   if (typeof entitlementId !== 'string' || entitlementId.length === 0) return [];
   const nowSec = now();
+  const conditions = [
+    eq(gbStarsEntitlements.entitlementKey, buildEntitlementKey(userId, entitlementId)),
+    eq(gbStarsEntitlements.status, 'active'),
+  ];
+  if (sourceOrderId) conditions.push(eq(gbStarsEntitlements.sourceOrderId, sourceOrderId));
   const rows = await db
     .update(gbStarsEntitlements)
     .set({
@@ -367,12 +377,7 @@ export async function revokeEntitlementById({
       revokeReason: reason,
       updatedAt: nowSec,
     })
-    .where(
-      and(
-        eq(gbStarsEntitlements.entitlementKey, buildEntitlementKey(userId, entitlementId)),
-        eq(gbStarsEntitlements.status, 'active'),
-      ),
-    )
+    .where(and(...conditions))
     .returning()
     .run();
 

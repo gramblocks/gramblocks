@@ -173,6 +173,16 @@ export async function handlePreCheckoutQuery(
       .run();
   }
 
+  async function rejectAndClearFence(orderId) {
+    const result = await reject('pre_checkout_deadline_exceeded', 'Checkout confirmation timed out. Please try again.', orderId);
+    try {
+      await clearRejectFence(orderId);
+    } catch {
+      // Leave the order fenced if the storage result is unknown.
+    }
+    return result;
+  }
+
   /**
    * Pre-claim timeout. Answers `ok: false` only when no claim token and no approve
    * intent are stored. A reject fence blocks a peer from claiming until this answer
@@ -208,17 +218,7 @@ export async function handlePreCheckoutQuery(
             return unanswered('pre_checkout_reject_fenced', snap.orderId);
           }
         } else {
-          const rejected = await reject(
-            'pre_checkout_deadline_exceeded',
-            'Checkout confirmation timed out. Please try again.',
-            snap.orderId,
-          );
-          try {
-            await clearRejectFence(snap.orderId);
-          } catch {
-            // Fence left in place. Claim CAS requires a null intent, so approval stays blocked.
-          }
-          return rejected;
+          return rejectAndClearFence(snap.orderId);
         }
       } catch {
         return unanswered('pre_checkout_deadline_fail_closed', snap.orderId);
@@ -232,6 +232,9 @@ export async function handlePreCheckoutQuery(
   }
 
   async function answerApproved(orderId) {
+    if (nowMs() - start > deadlineMs) {
+      return unanswered('pre_checkout_deadline_fail_closed', orderId);
+    }
     try {
       await api.answerPreCheckoutQuery({
         pre_checkout_query_id: queryId,
@@ -300,7 +303,7 @@ export async function handlePreCheckoutQuery(
         status: restoreStatus,
         preCheckoutQueryId: null,
         preCheckoutClaimToken: null,
-        preCheckoutAnswerIntent: null,
+        preCheckoutAnswerIntent: 'reject',
         updatedAt: now(),
       })
       .where(
@@ -472,7 +475,7 @@ export async function handlePreCheckoutQuery(
     try {
       const released = await releaseUntouchedClaim(claimed, orderId, restoreStatus);
       if (released) {
-        return reject('pre_checkout_deadline_exceeded', 'Checkout confirmation timed out. Please try again.', orderId);
+        return rejectAndClearFence(orderId);
       }
     } catch {
       return unanswered('pre_checkout_deadline_fail_closed', orderId);
@@ -557,7 +560,7 @@ export async function handleCheckoutEndpoint(
     sku: order.sku,
     currency: STARS_CURRENCY,
     expectedAmountStars: order.expectedAmountStars,
-    invoiceUrl,
+    invoiceUrl: payable ? invoiceUrl : null,
     status: order.status,
     settled: false,
     reused,

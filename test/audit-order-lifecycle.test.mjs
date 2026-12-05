@@ -587,6 +587,15 @@ test('pre-checkout budget release is exclusive, and a committed approval is not 
   assert.equal(afterLive.status, 'pre_checked');
 });
 
+test('a transport failure leaves issuance owned and same-key retries do not call Telegram', async (t) => {
+  const { bot, catalog, now } = setupHarness(t);
+  bot.setFailure('createInvoiceLink', Object.assign(new Error('Connection was lost'), { code: 'ECONNRESET' }));
+  const args = { telegramUserId: 101, sku: 'pack_pro', catalog, now, idempotencyKey: 'unknown-response' };
+  assert.equal((await ordersMod.createStarsOrderAndInvoice(args)).issuance, 'unknown');
+  assert.equal((await ordersMod.createStarsOrderAndInvoice(args)).issuance, 'in_progress');
+  assert.equal(bot.calls.filter(({ method }) => method === 'createInvoiceLink').length, 1);
+});
+
 test('distinct pre-checkout queries cannot both approve, and a legacy pre_checked row is not released', async (t) => {
   const { duck, bot, catalog, now } = setupHarness(t);
   const issued = await ordersMod.createStarsOrderAndInvoice({

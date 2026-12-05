@@ -13,6 +13,16 @@ export { gbStarsLedger };
 
 const SETTLEABLE_ORDER_STATUSES = ['created', 'invoice_issued', 'pre_checked'];
 
+function recurringMismatch(order, isRecurring, isFirstRecurring, expiration) {
+  if (isRecurring !== (order.kind === 'subscription') || (isFirstRecurring && !isRecurring)) {
+    return 'recurring_flag_mismatch';
+  }
+  if (isRecurring && (!Number.isSafeInteger(expiration) || expiration <= 0)) {
+    return 'missing_subscription_expiration';
+  }
+  return null;
+}
+
 /**
  * @param {string} chargeId
  * @returns {string}
@@ -164,11 +174,11 @@ export function validatePendingSettlementAgainstOrder(ledgerRow, order) {
   if (order.status === 'cancelled') return 'order_cancelled';
   if (order.status === 'refunded') return 'order_refunded';
 
+  const flags = recurringMismatch(order, Boolean(ledgerRow.isRecurring), Boolean(ledgerRow.isFirstRecurring),
+    ledgerRow.subscriptionExpirationDate);
+  if (flags) return flags;
   const isRenewal = Boolean(ledgerRow.isRecurring) && !Boolean(ledgerRow.isFirstRecurring);
-  if (isRenewal) {
-    if (!ledgerRow.isRecurring) return 'recurring_flag_mismatch';
-    return null;
-  }
+  if (isRenewal) return null;
 
   // One-time / first-recurring: only the canonical accepted order charge may grant.
   if (order.status === 'settled') {
@@ -190,7 +200,7 @@ export function validatePendingSettlementAgainstOrder(ledgerRow, order) {
  *
  * @param {Object} params
  * @returns {Promise<{
- *   status: 'settled' | 'repaired' | 'superseded_by_refund' | 'rejected',
+ *   status: 'pending' | 'settled' | 'repaired' | 'superseded_by_refund' | 'rejected',
  *   granted: boolean,
  *   reason?: string,
  *   order: Record<string, unknown> | null,
@@ -215,6 +225,9 @@ async function completeSettlementGrant({
   const sKey = settlementEventKey(chargeId);
   const isRenewal = isRecurring && !isFirstRecurring;
   let settledOrder = order;
+  if (isRenewal && (order.status !== 'settled' || !order.telegramPaymentChargeId)) {
+    return { status: 'pending', granted: false, reason: 'renewal_waiting_initial', order, ledger: ledgerRow };
+  }
 
   if (!isRenewal && order.status !== 'settled') {
     const nowSec = now();
@@ -381,7 +394,7 @@ async function completeSettlementGrant({
  * @param {() => number} [options.now]
  * @param {typeof sdkDb} [options.db]
  * @returns {Promise<{
- *   status: 'settled' | 'repaired' | 'duplicate' | 'superseded_by_refund' | 'rejected',
+ *   status: 'pending' | 'settled' | 'repaired' | 'duplicate' | 'superseded_by_refund' | 'rejected',
  *   granted: boolean,
  *   alreadyApplied?: boolean,
  *   reason?: string,
@@ -469,6 +482,8 @@ export async function handleSuccessfulPayment(
   if (order.currency !== STARS_CURRENCY || sp.total_amount !== order.expectedAmountStars) {
     return recordMismatch('amount_or_currency_mismatch', order);
   }
+  const flags = recurringMismatch(order, isRecurring, isFirstRecurring, subscriptionExpirationDate);
+  if (flags) return recordMismatch(flags, order);
 
   const isRenewal = isRecurring && !isFirstRecurring;
   if (!isRenewal && order.status === 'settled' && order.telegramPaymentChargeId !== chargeId) {
@@ -696,6 +711,8 @@ export async function reconcilePendingSettlements({
           chargeId: row.telegramPaymentChargeId,
           error: `fail_closed:${result.reason || 'rejected'}`,
         });
+      } else if (result.status === 'pending') {
+        failed.push({ chargeId: row.telegramPaymentChargeId, error: result.reason });
       }
     } catch (err) {
       await db
