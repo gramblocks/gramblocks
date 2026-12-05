@@ -64,7 +64,7 @@ function execText(command, args, { cwd, env } = {}) {
 }
 
 function offlineNpmEnv(extra = {}) {
-  return {
+  const env = {
     ...process.env,
     npm_config_offline: 'true',
     npm_config_audit: 'false',
@@ -72,6 +72,12 @@ function offlineNpmEnv(extra = {}) {
     npm_config_update_notifier: 'false',
     ...extra,
   }
+  // An outer npm exec may select a package of its own (for example node@22).
+  // The rehearsal's nested npx must resolve only the CLI in the fixture.
+  for (const key of Object.keys(env)) {
+    if (key.toLowerCase() === 'npm_config_package') delete env[key]
+  }
+  return env
 }
 
 export function parsePngDimensions(bytes) {
