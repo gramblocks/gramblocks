@@ -1372,6 +1372,6 @@ select.tier-select {
 .callback-demo label { font-size: var(--step-small); }
 .callback-demo-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .callback-demo-row input { min-width: 0; padding: 8px 10px; font: inherit; color: var(--ink); }
-.callback-demo output { font-family: ui-monospace, monospace; font-size: var(--step-small); overflow-wrap: anywhere; }
+.callback-demo output code { font-family: ui-monospace, monospace; font-size: var(--step-small); overflow-wrap: anywhere; }
 
 .block-row-files code { overflow-wrap: anywhere; }

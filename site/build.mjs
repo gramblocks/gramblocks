@@ -410,7 +410,7 @@ function renderHomePage(snapshot, blockMap, dependentsMap) {
             <input id="callback-payload" type="text" value="profile" maxlength="128" spellcheck="false">
             <button class="btn btn-dark" type="submit">Encode</button>
           </div>
-          <output id="callback-output" for="callback-payload">gb:open:profile · 15 / 64 bytes</output>
+          <output for="callback-payload"><code id="callback-output">gb:open:profile · 15 / 64 bytes</code></output>
         </form>` : ''}
       </section>
 
