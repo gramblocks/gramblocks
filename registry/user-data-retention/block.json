@@ -1,0 +1,20 @@
+{
+  "id": "user-data-retention",
+  "name": "User data retention",
+  "description": "Bounded export and delete of user-owned rows from explicitly listed gb_ tables, with a retention audit log.",
+  "category": "data",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Copy tgcloud/lib/gramblocks/user-data-retention.js and user-data-retention-schema.js; re-export gbUserProfiles and gbUserRetentionLog from tgcloud/schema.js and migrate.",
+    "On /start or profile updates call upsertUserProfile({ db, userId, displayName, meta }).",
+    "For a privacy export command: const dump = await exportUserData({ db, userId, sources: [{ name: 'profile', table: 'gb_user_profiles', userIdColumn: 'user_id', limit: 1 }, /* add your tables */] }); send dump.data to the user privately.",
+    "For deletion: await deleteUserData({ db, userId, sources }); only list tables you own and that are keyed by Telegram user id."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/serverless",
+    "https://core.telegram.org/bots/faq",
+    "https://telegram.org/privacy-tpa"
+  ],
+  "verification": ["local", "emulation"]
+}

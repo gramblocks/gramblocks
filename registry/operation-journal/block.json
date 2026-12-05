@@ -1,0 +1,19 @@
+{
+  "id": "operation-journal",
+  "name": "Operation journal",
+  "description": "Bounded append-only audit journal with explicit prune for admin and entitlement actions.",
+  "category": "data",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Copy tgcloud/lib/gramblocks/operation-journal.js and operation-journal-schema.js; re-export gbOpJournal from tgcloud/schema.js and migrate.",
+    "After a sensitive action: await appendOperation({ db, actorId: adminId, action: 'mod.ban', payload: { chatId, userId }, maxRows: 2000 }).",
+    "Read recent events with listOperations({ db, limit: 50, action: 'mod.ban' }).",
+    "Call pruneOperationJournal explicitly if you append without maxRows."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/serverless",
+    "https://core.telegram.org/bots/api#chatmemberupdated"
+  ],
+  "verification": ["local", "emulation"]
+}

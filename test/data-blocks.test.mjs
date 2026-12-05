@@ -1,0 +1,583 @@
+import assert from "node:assert/strict";
+import { register } from "node:module";
+import { pathToFileURL } from "node:url";
+import { describe, it, beforeEach } from "node:test";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { createSdkStyleDb, installDataBlockTables } from "./helpers/data-sqlite.mjs";
+import { takeRateLimitToken, getRateLimitState } from "../registry/persistent-rate-limit/files/tgcloud/lib/gramblocks/persistent-rate-limit.js";
+import {
+  beginIdempotencyLease,
+  commitIdempotencyLease,
+  abortIdempotencyLease,
+} from "../registry/idempotency-lease/files/tgcloud/lib/gramblocks/idempotency-lease.js";
+import {
+  createSession,
+  loadSession,
+  saveSession,
+  clearSession,
+} from "../registry/optimistic-session/files/tgcloud/lib/gramblocks/optimistic-session.js";
+import {
+  consumeUsageQuota,
+  getUsageQuota,
+  utcDayKey,
+} from "../registry/usage-quota/files/tgcloud/lib/gramblocks/usage-quota.js";
+import {
+  enqueueOutbox,
+  claimOutbox,
+  completeOutbox,
+  failOutbox,
+} from "../registry/outbox-lease/files/tgcloud/lib/gramblocks/outbox-lease.js";
+import {
+  classifyBotApiError,
+  recordBotApiRetry,
+  listDueBotApiRetries,
+  deleteBotApiRetry,
+} from "../registry/bot-api-retry/files/tgcloud/lib/gramblocks/bot-api-retry.js";
+import {
+  appendOperation,
+  listOperations,
+  pruneOperationJournal,
+} from "../registry/operation-journal/files/tgcloud/lib/gramblocks/operation-journal.js";
+import {
+  upsertUserProfile,
+  exportUserData,
+  deleteUserData,
+  DEFAULT_USER_PROFILE_SOURCE,
+} from "../registry/user-data-retention/files/tgcloud/lib/gramblocks/user-data-retention.js";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+register("./helpers/sdk-alias-loader.mjs", pathToFileURL(join(root, "test/")));
+
+/** @type {ReturnType<typeof createSdkStyleDb>} */
+let db;
+
+beforeEach(() => {
+  db = createSdkStyleDb();
+  installDataBlockTables(db);
+});
+
+describe("sdk-style raw SQL API", () => {
+  it("supports named placeholders and RETURNING like Telegram Serverless", async () => {
+    const inserted = await db.run(
+      `INSERT INTO gb_op_journal (actor_id, action, payload_json, created_at)
+       VALUES (:actor_id, :action, :payload, :now)
+       RETURNING id, action`,
+      { ":actor_id": 1, ":action": "probe", ":payload": "{}", ":now": 1 },
+    );
+    assert.equal(inserted.rowsAffected, 1);
+    assert.equal(inserted.rows[0].action, "probe");
+    const row = await db.get(`SELECT action FROM gb_op_journal WHERE id = :id`, {
+      ":id": inserted.rows[0].id,
+    });
+    assert.equal(row.action, "probe");
+    const all = await db.all(`SELECT id FROM gb_op_journal WHERE actor_id = :actor`, {
+      ":actor": 1,
+    });
+    assert.equal(all.length, 1);
+  });
+});
+
+describe("schema fragments", () => {
+  it("load via sdk/db without foreign keys and export gb_ tables", async () => {
+    const schemas = [
+      [
+        "persistent-rate-limit",
+        "../registry/persistent-rate-limit/files/tgcloud/lib/gramblocks/persistent-rate-limit-schema.js",
+        ["gbRateLimits"],
+      ],
+      [
+        "idempotency-lease",
+        "../registry/idempotency-lease/files/tgcloud/lib/gramblocks/idempotency-lease-schema.js",
+        ["gbIdempotency"],
+      ],
+      [
+        "optimistic-session",
+        "../registry/optimistic-session/files/tgcloud/lib/gramblocks/optimistic-session-schema.js",
+        ["gbSessions"],
+      ],
+      [
+        "usage-quota",
+        "../registry/usage-quota/files/tgcloud/lib/gramblocks/usage-quota-schema.js",
+        ["gbUsageQuotas"],
+      ],
+      [
+        "outbox-lease",
+        "../registry/outbox-lease/files/tgcloud/lib/gramblocks/outbox-lease-schema.js",
+        ["gbOutbox"],
+      ],
+      [
+        "bot-api-retry",
+        "../registry/bot-api-retry/files/tgcloud/lib/gramblocks/bot-api-retry-schema.js",
+        ["gbBotApiRetries"],
+      ],
+      [
+        "operation-journal",
+        "../registry/operation-journal/files/tgcloud/lib/gramblocks/operation-journal-schema.js",
+        ["gbOpJournal"],
+      ],
+      [
+        "user-data-retention",
+        "../registry/user-data-retention/files/tgcloud/lib/gramblocks/user-data-retention-schema.js",
+        ["gbUserProfiles", "gbUserRetentionLog"],
+      ],
+    ];
+
+    for (const [, rel, exports] of schemas) {
+      const mod = await import(rel);
+      for (const name of exports) {
+        assert.ok(mod[name], `missing export ${name}`);
+        assert.equal(typeof mod[name].__table, "string");
+        assert.match(mod[name].__table, /^gb_/);
+      }
+    }
+
+    const { integer } = await import("./helpers/sdk-db-mock.mjs");
+    const col = integer("x");
+    assert.throws(() => col.references(), /Foreign keys/);
+  });
+});
+
+describe("persistent-rate-limit", () => {
+  it("allows up to limit then denies within the window", async () => {
+    const now = 1_700_000_000_000;
+    const key = "cmd:user:1";
+    for (let i = 1; i <= 3; i++) {
+      const r = await takeRateLimitToken({ db, key, limit: 3, windowMs: 60_000, now });
+      assert.equal(r.allowed, true);
+      assert.equal(r.count, i);
+    }
+    const denied = await takeRateLimitToken({ db, key, limit: 3, windowMs: 60_000, now: now + 1000 });
+    assert.equal(denied.allowed, false);
+    assert.ok(denied.retryAfterMs > 0);
+  });
+
+  it("resets on a new window", async () => {
+    const now = 1_700_000_000_000;
+    await takeRateLimitToken({ db, key: "k", limit: 1, windowMs: 1000, now });
+    const next = await takeRateLimitToken({ db, key: "k", limit: 1, windowMs: 1000, now: now + 1000 });
+    assert.equal(next.allowed, true);
+    assert.equal(next.count, 1);
+  });
+
+  it("isolates buckets by key", async () => {
+    const now = 10;
+    await takeRateLimitToken({ db, key: "a", limit: 1, windowMs: 1000, now });
+    const other = await takeRateLimitToken({ db, key: "b", limit: 1, windowMs: 1000, now });
+    assert.equal(other.allowed, true);
+    const state = await getRateLimitState({ db, key: "a" });
+    assert.equal(Number(state.count), 1);
+  });
+
+  it("handles concurrent interleaving without exceeding the limit", async () => {
+    const now = 50;
+    const results = await Promise.all(
+      Array.from({ length: 20 }, () =>
+        takeRateLimitToken({ db, key: "burst", limit: 5, windowMs: 10_000, now }),
+      ),
+    );
+    const allowed = results.filter((r) => r.allowed).length;
+    assert.equal(allowed, 5);
+    const state = await getRateLimitState({ db, key: "burst" });
+    assert.equal(Number(state.count), 5);
+  });
+});
+
+describe("idempotency-lease", () => {
+  it("returns committed receipt on duplicate begin after commit", async () => {
+    const begin = await beginIdempotencyLease({
+      db,
+      scope: "payment",
+      key: "charge-1",
+      owner: "w1",
+      leaseMs: 5000,
+      now: 1000,
+    });
+    assert.equal(begin.outcome, "acquired");
+    const committed = await commitIdempotencyLease({
+      db,
+      scope: "payment",
+      key: "charge-1",
+      owner: "w1",
+      result: { ok: true },
+      now: 1100,
+    });
+    assert.equal(committed.outcome, "committed");
+    const replay = await beginIdempotencyLease({
+      db,
+      scope: "payment",
+      key: "charge-1",
+      owner: "w2",
+      leaseMs: 5000,
+      now: 1200,
+    });
+    assert.equal(replay.outcome, "committed");
+    assert.deepEqual(replay.result, { ok: true });
+  });
+
+  it("reports in_flight for an active lease and allows reclaim after expiry", async () => {
+    await beginIdempotencyLease({
+      db,
+      scope: "rpc",
+      key: "req-9",
+      owner: "a",
+      leaseMs: 100,
+      now: 0,
+    });
+    const blocked = await beginIdempotencyLease({
+      db,
+      scope: "rpc",
+      key: "req-9",
+      owner: "b",
+      leaseMs: 100,
+      now: 50,
+    });
+    assert.equal(blocked.outcome, "in_flight");
+    const reclaimed = await beginIdempotencyLease({
+      db,
+      scope: "rpc",
+      key: "req-9",
+      owner: "b",
+      leaseMs: 100,
+      now: 200,
+    });
+    assert.equal(reclaimed.outcome, "acquired");
+  });
+
+  it("rejects commit from a non-owner (honest boundary)", async () => {
+    await beginIdempotencyLease({
+      db,
+      scope: "s",
+      key: "k",
+      owner: "owner",
+      leaseMs: 1000,
+      now: 1,
+    });
+    const rejected = await commitIdempotencyLease({
+      db,
+      scope: "s",
+      key: "k",
+      owner: "intruder",
+      result: { x: 1 },
+      now: 2,
+    });
+    assert.equal(rejected.outcome, "rejected");
+    await abortIdempotencyLease({ db, scope: "s", key: "k", owner: "owner", now: 3 });
+  });
+});
+
+describe("optimistic-session", () => {
+  it("CAS save detects concurrent interleaving conflicts", async () => {
+    await createSession({ db, scope: "wiz", userId: 7, state: { step: 1 }, now: 1 });
+    const a = await loadSession({ db, scope: "wiz", userId: 7 });
+    const b = await loadSession({ db, scope: "wiz", userId: 7 });
+    const first = await saveSession({
+      db,
+      scope: "wiz",
+      userId: 7,
+      expectedVersion: a.version,
+      state: { step: 2 },
+      now: 2,
+    });
+    assert.equal(first.outcome, "saved");
+    const second = await saveSession({
+      db,
+      scope: "wiz",
+      userId: 7,
+      expectedVersion: b.version,
+      state: { step: 99 },
+      now: 3,
+    });
+    assert.equal(second.outcome, "conflict");
+    const final = await loadSession({ db, scope: "wiz", userId: 7 });
+    assert.deepEqual(final.state, { step: 2 });
+    assert.equal(final.version, 2);
+  });
+
+  it("clearSession isolates by version when requested", async () => {
+    await createSession({ db, scope: "wiz", userId: 1, state: {}, now: 1 });
+    const miss = await clearSession({ db, scope: "wiz", userId: 1, expectedVersion: 9 });
+    assert.equal(miss.cleared, false);
+    const ok = await clearSession({ db, scope: "wiz", userId: 1, expectedVersion: 1 });
+    assert.equal(ok.cleared, true);
+  });
+});
+
+describe("usage-quota", () => {
+  it("enforces aggregate capacity distinct from rate windows", async () => {
+    const periodKey = utcDayKey(1_700_000_000_000);
+    const first = await consumeUsageQuota({
+      db,
+      scope: "ai",
+      subject: "user:1",
+      periodKey,
+      limit: 5,
+      amount: 3,
+      now: 1,
+    });
+    assert.equal(first.allowed, true);
+    assert.equal(first.used, 3);
+    const second = await consumeUsageQuota({
+      db,
+      scope: "ai",
+      subject: "user:1",
+      periodKey,
+      limit: 5,
+      amount: 3,
+      now: 2,
+    });
+    assert.equal(second.allowed, false);
+    const ok = await consumeUsageQuota({
+      db,
+      scope: "ai",
+      subject: "user:1",
+      periodKey,
+      limit: 5,
+      amount: 2,
+      now: 3,
+    });
+    assert.equal(ok.allowed, true);
+    assert.equal(ok.used, 5);
+    const snap = await getUsageQuota({ db, scope: "ai", subject: "user:1", periodKey });
+    assert.equal(snap.used, 5);
+  });
+
+  it("isolates subjects and survives concurrent consumes", async () => {
+    const periodKey = "lifetime";
+    const results = await Promise.all(
+      Array.from({ length: 10 }, () =>
+        consumeUsageQuota({
+          db,
+          scope: "feat",
+          subject: "user:9",
+          periodKey,
+          limit: 3,
+          amount: 1,
+          now: 10,
+        }),
+      ),
+    );
+    assert.equal(results.filter((r) => r.allowed).length, 3);
+    const other = await consumeUsageQuota({
+      db,
+      scope: "feat",
+      subject: "user:10",
+      periodKey,
+      limit: 3,
+      amount: 1,
+      now: 10,
+    });
+    assert.equal(other.allowed, true);
+  });
+});
+
+describe("outbox-lease", () => {
+  it("claims with fencing and rejects stale complete after reclaim", async () => {
+    const job = await enqueueOutbox({
+      db,
+      topic: "notify",
+      payload: { chatId: 1, text: "hi" },
+      now: 0,
+    });
+    const claimed = await claimOutbox({ db, owner: "w1", leaseMs: 100, topic: "notify", now: 1 });
+    assert.equal(claimed.id, job.id);
+    assert.equal(claimed.fence, 1);
+
+    // Lease expires; another worker reclaims → fence bumps.
+    const reclaimed = await claimOutbox({ db, owner: "w2", leaseMs: 100, topic: "notify", now: 200 });
+    assert.equal(reclaimed.id, job.id);
+    assert.equal(reclaimed.fence, 2);
+
+    const stale = await completeOutbox({ db, id: job.id, owner: "w1", fence: 1 });
+    assert.equal(stale.completed, false);
+    const done = await completeOutbox({ db, id: job.id, owner: "w2", fence: 2 });
+    assert.equal(done.completed, true);
+  });
+
+  it("failOutbox requeues for at-least-once retry", async () => {
+    await enqueueOutbox({ db, topic: "t", payload: { n: 1 }, now: 0 });
+    const claimed = await claimOutbox({ db, owner: "w", leaseMs: 1000, now: 1 });
+    const failed = await failOutbox({
+      db,
+      id: claimed.id,
+      owner: "w",
+      fence: claimed.fence,
+      availableAt: 50,
+      now: 2,
+    });
+    assert.equal(failed.requeued, true);
+    const again = await claimOutbox({ db, owner: "w", leaseMs: 1000, now: 50 });
+    assert.equal(again.id, claimed.id);
+    assert.equal(again.fence, claimed.fence + 1);
+    assert.equal(again.attempts, 2);
+  });
+
+  it("concurrent claimers produce a single winner", async () => {
+    await enqueueOutbox({ db, topic: "race", payload: {}, now: 0 });
+    const claims = await Promise.all(
+      Array.from({ length: 8 }, (_, i) =>
+        claimOutbox({ db, owner: `w${i}`, leaseMs: 5000, topic: "race", now: 1 }),
+      ),
+    );
+    const winners = claims.filter(Boolean);
+    assert.equal(winners.length, 1);
+  });
+});
+
+describe("bot-api-retry", () => {
+  it("classifies 429 retry_after as retryable and 400 as terminal", () => {
+    const flood = classifyBotApiError({
+      code: 429,
+      description: "Too Many Requests: retry after 3",
+      parameters: { retry_after: 3 },
+    });
+    assert.equal(flood.class, "retryable");
+    assert.equal(flood.retryAfterSec, 3);
+
+    const bad = classifyBotApiError({ code: 400, description: "Bad Request: message is not modified" });
+    assert.equal(bad.class, "terminal");
+
+    const blocked = classifyBotApiError({ code: 403, description: "Forbidden: bot was blocked by the user" });
+    assert.equal(blocked.class, "terminal");
+
+    const server = classifyBotApiError({ code: 502, description: "Bad Gateway" });
+    assert.equal(server.class, "retryable");
+  });
+
+  it("records retryable failures and lists due rows; skips terminal", async () => {
+    const terminal = await recordBotApiRetry({
+      db,
+      method: "sendMessage",
+      params: { chat_id: 1 },
+      error: { code: 400, description: "bad" },
+      now: 1000,
+    });
+    assert.equal(terminal.recorded, false);
+
+    const recorded = await recordBotApiRetry({
+      db,
+      method: "sendMessage",
+      params: { chat_id: 1, text: "x" },
+      error: { code: 429, parameters: { retry_after: 2 }, description: "Too Many Requests" },
+      now: 1000,
+    });
+    assert.equal(recorded.recorded, true);
+    assert.equal(recorded.nextAttemptAt, 3000);
+
+    const early = await listDueBotApiRetries({ db, now: 2000 });
+    assert.equal(early.length, 0);
+    const due = await listDueBotApiRetries({ db, now: 3000 });
+    assert.equal(due.length, 1);
+    assert.equal(due[0].method, "sendMessage");
+    const deleted = await deleteBotApiRetry({ db, id: due[0].id });
+    assert.equal(deleted.deleted, true);
+  });
+});
+
+describe("operation-journal", () => {
+  it("appends, lists, and prunes to bounds", async () => {
+    for (let i = 0; i < 5; i++) {
+      await appendOperation({
+        db,
+        actorId: 1,
+        action: "mod.ban",
+        payload: { i },
+        now: i + 1,
+      });
+    }
+    const listed = await listOperations({ db, limit: 3, action: "mod.ban" });
+    assert.equal(listed.length, 3);
+    assert.equal(listed[0].payload.i, 4);
+
+    const pruned = await pruneOperationJournal({ db, maxRows: 2 });
+    assert.equal(pruned.deleted, 3);
+    assert.equal(pruned.remaining, 2);
+    const left = await listOperations({ db, limit: 10 });
+    assert.equal(left.length, 2);
+  });
+
+  it("auto-prunes when maxRows is passed to append", async () => {
+    for (let i = 0; i < 4; i++) {
+      await appendOperation({
+        db,
+        action: "quota.reset",
+        payload: { i },
+        now: i,
+        maxRows: 2,
+      });
+    }
+    const left = await listOperations({ db, limit: 10 });
+    assert.equal(left.length, 2);
+  });
+});
+
+describe("user-data-retention", () => {
+  it("exports and deletes user rows with isolation and audit log", async () => {
+    await upsertUserProfile({
+      db,
+      userId: 42,
+      displayName: "Ada",
+      meta: { lang: "en" },
+      now: 1,
+    });
+    await upsertUserProfile({
+      db,
+      userId: 99,
+      displayName: "Other",
+      meta: {},
+      now: 1,
+    });
+
+    const dump = await exportUserData({
+      db,
+      userId: 42,
+      sources: [DEFAULT_USER_PROFILE_SOURCE],
+      now: 2,
+    });
+    assert.equal(dump.data.profile.length, 1);
+    assert.equal(dump.data.profile[0].display_name, "Ada");
+
+    const deleted = await deleteUserData({
+      db,
+      userId: 42,
+      sources: [DEFAULT_USER_PROFILE_SOURCE],
+      now: 3,
+    });
+    assert.equal(deleted.summary[0].deleted, 1);
+
+    const gone = await exportUserData({
+      db,
+      userId: 42,
+      sources: [DEFAULT_USER_PROFILE_SOURCE],
+      now: 4,
+    });
+    assert.equal(gone.data.profile.length, 0);
+
+    const other = await db.get(`SELECT display_name FROM gb_user_profiles WHERE user_id = :id`, {
+      ":id": 99,
+    });
+    assert.equal(other.display_name, "Other");
+
+    const logs = await db.all(
+      `SELECT operation FROM gb_user_retention_log WHERE user_id = :id ORDER BY id`,
+      { ":id": 42 },
+    );
+    assert.deepEqual(
+      logs.map((r) => r.operation),
+      ["export", "delete", "export"],
+    );
+  });
+
+  it("rejects unsafe table names", async () => {
+    await assert.rejects(
+      () =>
+        exportUserData({
+          db,
+          userId: 1,
+          sources: [{ name: "x", table: "users;drop", userIdColumn: "user_id" }],
+        }),
+      /refusing table name/,
+    );
+  });
+});

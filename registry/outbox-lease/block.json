@@ -1,0 +1,20 @@
+{
+  "id": "outbox-lease",
+  "name": "Outbox lease",
+  "description": "Durable outbox with lease fencing for at-least-once Bot API side effects without assuming a scheduler.",
+  "category": "operations",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Copy tgcloud/lib/gramblocks/outbox-lease.js and outbox-lease-schema.js; re-export gbOutbox from tgcloud/schema.js and migrate.",
+    "After committing domain state: await enqueueOutbox({ db, topic: 'notify', payload: { chatId, text } }).",
+    "From a handler or endpoint that may run often: const job = await claimOutbox({ db, owner: workerId, leaseMs: 15_000, topic: 'notify' }); if (job) { try { await api.sendMessage(job.payload); await completeOutbox({ db, id: job.id, owner: workerId, fence: job.fence }); } catch (e) { await failOutbox({ db, id: job.id, owner: workerId, fence: job.fence, availableAt: Date.now() + 5_000 }); } }",
+    "Always pass the fence from claim; a stale worker cannot complete after reclaim."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/serverless",
+    "https://core.telegram.org/bots/api#sendmessage",
+    "https://core.telegram.org/bots/api#making-requests"
+  ],
+  "verification": ["local", "emulation"]
+}

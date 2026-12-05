@@ -1,0 +1,20 @@
+{
+  "id": "persistent-rate-limit",
+  "name": "Persistent rate limit",
+  "description": "Fixed-window SQLite rate limiter that atomically grants or denies tokens across serverless invocations.",
+  "category": "operations",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Copy tgcloud/lib/gramblocks/persistent-rate-limit.js and persistent-rate-limit-schema.js into the project.",
+    "Re-export gbRateLimits from tgcloud/schema.js and run the reviewed migration.",
+    "Before a costly Bot API call or command handler: const decision = await takeRateLimitToken({ db, key: `cmd:${userId}`, limit: 5, windowMs: 60_000 }); if (!decision.allowed) return api.sendMessage({ chat_id, text: 'Slow down' });",
+    "Choose keys that match the abuse boundary (user, chat, or method). Prefer usage-quota for cumulative daily caps."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/serverless",
+    "https://core.telegram.org/bots/api#making-requests",
+    "https://core.telegram.org/bots/faq#my-bot-is-hitting-limits-how-do-i-avoid-this"
+  ],
+  "verification": ["local", "emulation"]
+}

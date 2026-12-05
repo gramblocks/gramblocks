@@ -1,0 +1,20 @@
+{
+  "id": "idempotency-lease",
+  "name": "Idempotency lease",
+  "description": "Scoped idempotency receipts with leases; begin reserves work and only commit publishes a durable result.",
+  "category": "operations",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Copy tgcloud/lib/gramblocks/idempotency-lease.js and idempotency-lease-schema.js; re-export gbIdempotency from tgcloud/schema.js and migrate.",
+    "In a payment or mutation handler: const lease = await beginIdempotencyLease({ db, scope: 'successful_payment', key: payment.telegram_payment_charge_id, owner: String(ctx.requestId || update.update_id), leaseMs: 30_000 });",
+    "If lease.outcome === 'committed', return lease.result and skip side effects. If 'in_flight', acknowledge without duplicating work. If 'acquired', perform side effects then await commitIdempotencyLease({ db, scope, key, owner, result }).",
+    "Treat begin as reservation only — never mark business success before commitIdempotencyLease."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#successfulpayment",
+    "https://core.telegram.org/bots/api#precheckoutquery",
+    "https://core.telegram.org/bots/serverless"
+  ],
+  "verification": ["local", "emulation"]
+}

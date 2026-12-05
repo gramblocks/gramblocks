@@ -1,0 +1,20 @@
+{
+  "id": "bot-api-retry",
+  "name": "Bot API retry",
+  "description": "Classifies Bot API failures using error_code and retry_after, with optional caller-driven deferred retry records.",
+  "category": "operations",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Copy tgcloud/lib/gramblocks/bot-api-retry.js and bot-api-retry-schema.js; re-export gbBotApiRetries from tgcloud/schema.js and migrate.",
+    "Wrap Bot API calls: try { await api.sendMessage(params); } catch (error) { const c = classifyBotApiError(error); if (c.class === 'retryable') await recordBotApiRetry({ db, method: 'sendMessage', params, error }); else throw error; }",
+    "Later, from any invocation that can afford work: for (const item of await listDueBotApiRetries({ db })) { /* retry api[item.method] */ await deleteBotApiRetry({ db, id: item.id }); }",
+    "Honor retryAfterSec from 429 ResponseParameters before retrying."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#making-requests",
+    "https://core.telegram.org/bots/api#responseparameters",
+    "https://core.telegram.org/bots/serverless"
+  ],
+  "verification": ["local", "emulation"]
+}

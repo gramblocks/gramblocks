@@ -1,0 +1,19 @@
+{
+  "id": "usage-quota",
+  "name": "Usage quota",
+  "description": "Atomic aggregate usage counters with hard period caps for free tiers and feature budgets, without billing.",
+  "category": "operations",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Copy tgcloud/lib/gramblocks/usage-quota.js and usage-quota-schema.js; re-export gbUsageQuotas from tgcloud/schema.js and migrate.",
+    "Before a metered feature: const q = await consumeUsageQuota({ db, scope: 'ai_replies', subject: `user:${userId}`, periodKey: utcDayKey(), limit: 20 }); if (!q.allowed) return deny.",
+    "Use utcDayKey() / utcMonthKey() for calendar periods or the literal 'lifetime' for never-resetting caps.",
+    "Pair with persistent-rate-limit when you need short-window velocity control in addition to daily capacity."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/serverless",
+    "https://core.telegram.org/bots/api"
+  ],
+  "verification": ["local", "emulation"]
+}
