@@ -84,6 +84,7 @@ CREATE TABLE gb_polls (
   allows_multiple_answers INTEGER NOT NULL,
   is_anonymous INTEGER NOT NULL,
   is_closed INTEGER NOT NULL,
+  closed_update_id INTEGER,
   last_update_id INTEGER NOT NULL,
   total_voter_count INTEGER NOT NULL,
   created_at INTEGER NOT NULL,

@@ -1,6 +1,11 @@
 /**
  * Schema fragment for native Telegram poll definitions and per-voter vote state.
  * Re-export `gbPolls` and `gbPollVotes` from tgcloud/schema.js after reviewing the migration.
+ *
+ * `closed_update_id` is a nullable additive column. Existing databases:
+ * ALTER TABLE gb_polls ADD COLUMN closed_update_id INTEGER;
+ * NULL means the poll is not closed, or it was closed without an update_id.
+ * A positive value is the update_id of the first applied closing update.
  */
 import { table, integer, text, primaryKey } from "sdk/db";
 
@@ -14,6 +19,7 @@ export const gbPolls = table("gb_polls", {
   allowsMultipleAnswers: integer("allows_multiple_answers").notNull(),
   isAnonymous: integer("is_anonymous").notNull(),
   isClosed: integer("is_closed").notNull(),
+  closedUpdateId: integer("closed_update_id"),
   lastUpdateId: integer("last_update_id").notNull(),
   totalVoterCount: integer("total_voter_count").notNull(),
   createdAt: integer("created_at").notNull(),

@@ -5,6 +5,15 @@
  * update. In serverless handlers without durable in-memory timers, items must be
  * buffered safely in SQLite and flushed explicitly once ready.
  *
+ * Admission is one INSERT…SELECT statement. A pre-read of the item or pending-group
+ * count is not authoritative: SQLite applies the capacity and flushed-group
+ * predicates to the same snapshot as the write, so parallel collectors cannot
+ * pass a stale limit and a flush cannot be followed by a late collecting row.
+ *
+ * Captions stored from updates are plain text. buildInputMediaAlbum attaches
+ * caption_entities when the update had them. It sets parse_mode only for
+ * options.trustedCaption, an explicit trusted string supplied by the caller.
+ *
  * @see https://core.telegram.org/bots/api#message
  * @see https://core.telegram.org/bots/api#sendmediagroup
  */
@@ -13,6 +22,7 @@ const MAX_TELEGRAM_ALBUM_ITEMS = 10;
 const DEFAULT_MAX_PENDING_GROUPS_PER_CHAT = 25;
 const DEFAULT_MAX_CAPTION_LENGTH = 1024;
 const MAX_META_JSON_BYTES = 4096;
+const PARSE_MODES = new Set(["HTML", "MarkdownV2"]);
 
 /**
  * @typedef {object} SdkDb
@@ -135,9 +145,7 @@ export function extractMediaGroupItem(message, options = {}) {
 
   const rawCaption = typeof message.caption === "string" ? message.caption : null;
   const caption = rawCaption != null ? rawCaption.slice(0, maxCaptionLength) : null;
-  const captionEntities = Array.isArray(message.caption_entities)
-    ? message.caption_entities.slice(0, 100)
-    : null;
+  const captionEntities = usableCaptionEntities(caption, message.caption_entities);
 
   const meta = {
     width: typeof mediaObj.width === "number" ? mediaObj.width : undefined,
@@ -179,6 +187,14 @@ export function extractMediaGroupItem(message, options = {}) {
  * @param {number} [options.maxCaptionLength=1024]
  * @param {number} [options.now]
  * @returns {Promise<{ collected: boolean, deduplicated?: boolean, reason?: string, itemCount?: number, threadKey?: number, mediaGroupId?: string }>}
+ *
+ * A new message is admitted only when this statement's own snapshot shows the
+ * group is still entirely `collecting`, the group has fewer than maxItemsPerGroup
+ * rows, and a brand-new group still fits under maxPendingGroupsPerChat.
+ * Re-delivery of the same message id is `deduplicated` and does not change the row.
+ * Failure reasons are `already_flushed`, `group_item_limit`, or
+ * `chat_pending_group_limit` (then `not_admitted` if the snapshot moved again
+ * before it could be classified).
  */
 export async function collectMediaGroupItem(options) {
   const {
@@ -200,108 +216,121 @@ export async function collectMediaGroupItem(options) {
   }
   const item = extracted.item;
 
-  // Idempotent check for retried delivery of the same message_id.
-  const existing = await db.get(
-    `SELECT id, status FROM gb_media_group_items
-     WHERE chat_id = :chat_id AND thread_key = :thread_key
-       AND media_group_id = :mg_id AND message_id = :msg_id`,
-    {
-      ":chat_id": item.chatId,
-      ":thread_key": item.threadKey,
-      ":mg_id": item.mediaGroupId,
-      ":msg_id": item.messageId,
-    },
-  );
-  if (existing) {
-    const countRow = await db.get(
-      `SELECT COUNT(*) AS c FROM gb_media_group_items
-       WHERE chat_id = :chat_id AND thread_key = :thread_key AND media_group_id = :mg_id`,
-      {
-        ":chat_id": item.chatId,
-        ":thread_key": item.threadKey,
-        ":mg_id": item.mediaGroupId,
-      },
-    );
-    return {
-      collected: true,
-      deduplicated: true,
-      itemCount: Number(countRow?.c ?? 1),
-      threadKey: item.threadKey,
-      mediaGroupId: item.mediaGroupId,
-    };
-  }
-
-  // Reject late additions to an already-flushed media group.
-  const groupStats = await db.get(
-    `SELECT COUNT(*) AS total,
-            SUM(CASE WHEN status = 'flushed' THEN 1 ELSE 0 END) AS flushed_count
-     FROM gb_media_group_items
-     WHERE chat_id = :chat_id AND thread_key = :thread_key AND media_group_id = :mg_id`,
-    {
-      ":chat_id": item.chatId,
-      ":thread_key": item.threadKey,
-      ":mg_id": item.mediaGroupId,
-    },
-  );
-  const totalInGroup = Number(groupStats?.total ?? 0);
-  const flushedInGroup = Number(groupStats?.flushed_count ?? 0);
-
-  if (flushedInGroup > 0) {
-    return { collected: false, reason: "already_flushed" };
-  }
-  if (totalInGroup >= itemLimit) {
-    return { collected: false, reason: "group_item_limit" };
-  }
-
-  if (totalInGroup === 0) {
-    const pendingGroups = await db.get(
-      `SELECT COUNT(DISTINCT media_group_id) AS c
-       FROM gb_media_group_items
-       WHERE chat_id = :chat_id AND thread_key = :thread_key AND status = 'collecting'`,
-      {
-        ":chat_id": item.chatId,
-        ":thread_key": item.threadKey,
-      },
-    );
-    if (Number(pendingGroups?.c ?? 0) >= groupLimit) {
-      return { collected: false, reason: "chat_pending_group_limit" };
-    }
-  }
-
   const metaJson = JSON.stringify(item.meta);
   if (new TextEncoder().encode(metaJson).byteLength > MAX_META_JSON_BYTES) {
     return { collected: false, reason: "meta_too_large" };
   }
 
+  const params = {
+    ":chat_id": item.chatId,
+    ":thread_key": item.threadKey,
+    ":mg_id": item.mediaGroupId,
+    ":msg_id": item.messageId,
+    ":user_id": item.userId,
+    ":media_kind": item.mediaKind,
+    ":file_id": item.fileId,
+    ":file_unique_id": item.fileUniqueId,
+    ":caption": item.caption,
+    ":caption_entities_json": item.captionEntities
+      ? JSON.stringify(item.captionEntities)
+      : null,
+    ":meta_json": metaJson,
+    ":now": now,
+    ":item_limit": itemLimit,
+    ":group_limit": groupLimit,
+  };
+
+  // Predicates and the write share one statement. SQLite's write lock makes
+  // this the admission decision for competing isolates.
   const inserted = await db.run(
     `INSERT INTO gb_media_group_items (
        chat_id, thread_key, media_group_id, message_id, user_id, media_kind,
        file_id, file_unique_id, caption, caption_entities_json, meta_json,
        status, created_at, updated_at
-     ) VALUES (
+     )
+     SELECT
        :chat_id, :thread_key, :mg_id, :msg_id, :user_id, :media_kind,
        :file_id, :file_unique_id, :caption, :caption_entities_json, :meta_json,
        'collecting', :now, :now
+     WHERE (
+       SELECT COUNT(*) FROM gb_media_group_items
+       WHERE chat_id = :chat_id AND thread_key = :thread_key
+         AND media_group_id = :mg_id AND status = 'flushed'
+     ) = 0
+     AND (
+       SELECT COUNT(*) FROM gb_media_group_items
+       WHERE chat_id = :chat_id AND thread_key = :thread_key
+         AND media_group_id = :mg_id
+     ) < :item_limit
+     AND (
+       (
+         SELECT COUNT(*) FROM gb_media_group_items
+         WHERE chat_id = :chat_id AND thread_key = :thread_key
+           AND media_group_id = :mg_id AND status = 'collecting'
+       ) > 0
+       OR (
+         SELECT COUNT(DISTINCT media_group_id) FROM gb_media_group_items
+         WHERE chat_id = :chat_id AND thread_key = :thread_key AND status = 'collecting'
+       ) < :group_limit
      )
      ON CONFLICT(chat_id, thread_key, media_group_id, message_id) DO NOTHING
      RETURNING id`,
-    {
-      ":chat_id": item.chatId,
-      ":thread_key": item.threadKey,
-      ":mg_id": item.mediaGroupId,
-      ":msg_id": item.messageId,
-      ":user_id": item.userId,
-      ":media_kind": item.mediaKind,
-      ":file_id": item.fileId,
-      ":file_unique_id": item.fileUniqueId,
-      ":caption": item.caption,
-      ":caption_entities_json": item.captionEntities
-        ? JSON.stringify(item.captionEntities)
-        : null,
-      ":meta_json": metaJson,
-      ":now": now,
-    },
+    params,
   );
+
+  const admitted = inserted.rowsAffected > 0 && Array.isArray(inserted.rows) && inserted.rows.length > 0;
+  const groupParams = {
+    ":chat_id": item.chatId,
+    ":thread_key": item.threadKey,
+    ":mg_id": item.mediaGroupId,
+    ":msg_id": item.messageId,
+  };
+  if (!admitted) {
+    const diag = await db.get(
+      `SELECT
+         (SELECT id FROM gb_media_group_items
+           WHERE chat_id = :chat_id AND thread_key = :thread_key
+             AND media_group_id = :mg_id AND message_id = :msg_id) AS existing_id,
+         (SELECT COUNT(*) FROM gb_media_group_items
+           WHERE chat_id = :chat_id AND thread_key = :thread_key
+             AND media_group_id = :mg_id AND status = 'flushed') AS flushed_count,
+         (SELECT COUNT(*) FROM gb_media_group_items
+           WHERE chat_id = :chat_id AND thread_key = :thread_key
+             AND media_group_id = :mg_id) AS total_count,
+         (SELECT COUNT(DISTINCT media_group_id) FROM gb_media_group_items
+           WHERE chat_id = :chat_id AND thread_key = :thread_key
+             AND status = 'collecting') AS pending_groups`,
+      groupParams,
+    );
+    if (diag?.existing_id != null) {
+      const countRow = await db.get(
+        `SELECT COUNT(*) AS c FROM gb_media_group_items
+         WHERE chat_id = :chat_id AND thread_key = :thread_key AND media_group_id = :mg_id`,
+        {
+          ":chat_id": item.chatId,
+          ":thread_key": item.threadKey,
+          ":mg_id": item.mediaGroupId,
+        },
+      );
+      return {
+        collected: true,
+        deduplicated: true,
+        itemCount: Number(countRow?.c ?? 1),
+        threadKey: item.threadKey,
+        mediaGroupId: item.mediaGroupId,
+      };
+    }
+    if (Number(diag?.flushed_count ?? 0) > 0) {
+      return { collected: false, reason: "already_flushed" };
+    }
+    if (Number(diag?.total_count ?? 0) >= itemLimit) {
+      return { collected: false, reason: "group_item_limit" };
+    }
+    if (Number(diag?.pending_groups ?? 0) >= groupLimit) {
+      return { collected: false, reason: "chat_pending_group_limit" };
+    }
+    return { collected: false, reason: "not_admitted" };
+  }
 
   const countRow = await db.get(
     `SELECT COUNT(*) AS c FROM gb_media_group_items
@@ -315,7 +344,7 @@ export async function collectMediaGroupItem(options) {
 
   return {
     collected: true,
-    deduplicated: inserted.rowsAffected === 0,
+    deduplicated: false,
     itemCount: Number(countRow?.c ?? 1),
     threadKey: item.threadKey,
     mediaGroupId: item.mediaGroupId,
@@ -455,8 +484,22 @@ export async function flushMediaGroup(options) {
  * Convert flushed items into Telegram sendMediaGroup InputMedia objects.
  * Enforces Telegram's mixing rules (audio/document cannot mix with photo/video).
  *
+ * Caption semantics:
+ * - A caption taken from a collected update is plain text. `parseMode` does not
+ *   apply to it. When that update included caption entities, they are copied
+ *   onto the first album item as `caption_entities` (offsets are UTF-16 and
+ *   must fall inside the caption). Telegram then formats the plain caption
+ *   without parsing it.
+ * - `options.trustedCaption`, when a non-empty string, replaces that caption.
+ *   It is the only caption that may be parsed. `options.parseMode` must be
+ *   `'HTML'` or `'MarkdownV2'` to set `parse_mode`; otherwise the trusted
+ *   string is sent as plain text. User caption entities are omitted, because
+ *   Telegram rejects `parse_mode` together with `caption_entities`.
+ * - Passing `parseMode` without a string `trustedCaption` does not set
+ *   `parse_mode`.
+ *
  * @param {CollectedMediaItem[]} items
- * @param {{ parseMode?: 'HTML' | 'MarkdownV2' }} [options]
+ * @param {{ parseMode?: 'HTML' | 'MarkdownV2', trustedCaption?: string }} [options]
  * @returns {{ ok: true, media: object[] } | { ok: false, reason: string }}
  */
 export function buildInputMediaAlbum(items, options = {}) {
@@ -476,19 +519,32 @@ export function buildInputMediaAlbum(items, options = {}) {
     return { ok: false, reason: "mixed_incompatible_media" };
   }
 
+  const trusted =
+    typeof options.trustedCaption === "string" && options.trustedCaption.length > 0
+      ? options.trustedCaption
+      : null;
+  if (trusted && trusted.length > DEFAULT_MAX_CAPTION_LENGTH) {
+    return { ok: false, reason: "caption_too_long" };
+  }
+  if (trusted && options.parseMode != null && !PARSE_MODES.has(options.parseMode)) {
+    return { ok: false, reason: "invalid_parse_mode" };
+  }
+
   const captionItem = items.find((i) => typeof i.caption === "string" && i.caption.length > 0);
+  const userEntities = trusted
+    ? null
+    : usableCaptionEntities(captionItem?.caption ?? null, captionItem?.captionEntities);
   const media = items.map((item, idx) => {
     const entry = {
       type: item.mediaKind,
       media: item.fileId,
     };
-    if (idx === 0 && captionItem?.caption) {
+    if (idx === 0 && trusted) {
+      entry.caption = trusted;
+      if (options.parseMode) entry.parse_mode = options.parseMode;
+    } else if (idx === 0 && captionItem?.caption) {
       entry.caption = captionItem.caption;
-      if (options.parseMode) {
-        entry.parse_mode = options.parseMode;
-      } else if (Array.isArray(captionItem.captionEntities)) {
-        entry.caption_entities = captionItem.captionEntities;
-      }
+      if (userEntities) entry.caption_entities = userEntities;
     }
     return entry;
   });
@@ -550,6 +606,52 @@ function hydrateRow(row) {
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
   };
+}
+
+/**
+ * Keep caption entities that address the plain caption in UTF-16 code units.
+ * Parsed markup is not inferred from the caption text.
+ * @param {string | null | undefined} caption
+ * @param {unknown} raw
+ * @returns {object[] | null}
+ */
+function usableCaptionEntities(caption, raw) {
+  if (typeof caption !== "string" || caption.length === 0 || !Array.isArray(raw)) return null;
+  /** @type {object[]} */
+  const kept = [];
+  for (const entity of raw) {
+    if (!entity || typeof entity !== "object" || Array.isArray(entity)) continue;
+    const source = /** @type {Record<string, unknown>} */ (entity);
+    const type = source.type;
+    const offset = source.offset;
+    const length = source.length;
+    if (typeof type !== "string" || !/^[a-z0-9_]{1,32}$/i.test(type)) continue;
+    if (!Number.isInteger(offset) || offset < 0) continue;
+    if (!Number.isInteger(length) || length < 1) continue;
+    if (offset + length > caption.length) continue;
+    /** @type {Record<string, unknown>} */
+    const clean = { type, offset, length };
+    if (typeof source.url === "string" && source.url.length > 0 && source.url.length <= 2048) {
+      clean.url = source.url;
+    }
+    if (typeof source.language === "string" && source.language.length > 0 && source.language.length <= 16) {
+      clean.language = source.language;
+    }
+    if (
+      typeof source.custom_emoji_id === "string" &&
+      source.custom_emoji_id.length > 0 &&
+      source.custom_emoji_id.length <= 128
+    ) {
+      clean.custom_emoji_id = source.custom_emoji_id;
+    }
+    const user = source.user;
+    if (user && typeof user === "object" && Number.isInteger(/** @type {{ id?: number }} */ (user).id)) {
+      clean.user = { id: /** @type {{ id: number }} */ (user).id };
+    }
+    kept.push(clean);
+    if (kept.length === 100) break;
+  }
+  return kept.length > 0 ? kept : null;
 }
 
 /**

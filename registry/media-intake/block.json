@@ -8,8 +8,8 @@
   "integration": [
     "Copy tgcloud/lib/gramblocks/media-intake.js and media-intake-schema.js; re-export gbMediaAssets from tgcloud/schema.js and migrate.",
     "In a voice/AI or content handler: const ext = extractMediaAttachment(message); if (!ext.ok) return; const check = validateMediaIntake(ext.media, { allowedKinds: ['voice', 'audio'], maxBytes: 20 * 1024 * 1024, maxDurationSec: 300 }); if (!check.valid) return;",
-    "Check cache before downloading/transcribing: const cached = await findReusableMedia({ db, fileUniqueId: ext.media.fileUniqueId }); if (!cached) { const file = await resolveTelegramFile({ apiInjected, fileId: ext.media.fileId }); /* process file.filePath */ } await recordMediaAsset({ db, media: ext.media, ownerUserId: message.from?.id, meta: { transcriptId } });",
-    "Re-send cached media without re-uploading via buildReuseSendPayload(cached, { chatId })."
+    "Check cache before downloading/transcribing: const cached = await findReusableMedia({ db, fileUniqueId: ext.media.fileUniqueId }); if (!cached) { const file = await resolveTelegramFile({ apiInjected, fileId: ext.media.fileId }); /* file.filePath is metadata only; download with api.getFileContent(file.fileId), which is capped at 20 MiB */ } await recordMediaAsset({ db, media: ext.media, ownerUserId: message.from?.id, meta: { transcriptId } });",
+    "Re-send cached media without re-uploading via buildReuseSendPayload(cached, { chatId }). A caption is plain text unless trustedCaption is true: buildReuseSendPayload(cached, { chatId, caption, trustedCaption: true, parseMode: 'HTML' }). Otherwise pass captionEntities and leave parse_mode unset. getFile errors expose BotApiError.code."
   ],
   "sources": [
     "https://core.telegram.org/bots/api#getfile",

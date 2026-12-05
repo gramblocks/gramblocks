@@ -6,8 +6,16 @@
  * download or AI processing, and stores file_unique_id -> file_id mappings for
  * deduplication and zero-upload re-sending.
  *
+ * getFile failures are BotApiError: the numeric code is `error.code` (the Bot
+ * API error_code). `error_code` on the thrown value is only a fallback.
+ * file_path is metadata. It is not a download URL and it is not a local path.
+ * Bytes stay on the SDK boundary: api.getFileContent(file_id) or
+ * api.getFileStream(file_id), both capped at 20 MiB. This module still calls
+ * getFile as `apiInjected("getFile", { file_id })` and does not fetch the file.
+ *
  * @see https://core.telegram.org/bots/api#getfile
  * @see https://core.telegram.org/bots/api#file
+ * @see https://core.telegram.org/bots/serverless#the-sdk
  */
 
 /** Standard Telegram Bot API getFile download limit (20 MiB). */
@@ -247,7 +255,20 @@ export function validateMediaIntake(media, policy = {}) {
 
 /**
  * Call Bot API getFile and validate the returned file_path and file_size.
- * Does not construct or expose bot-token URLs.
+ *
+ * The only Bot API method this calls is getFile: `apiInjected("getFile", { file_id })`.
+ * It does not call getFileContent, getFileStream, or fetch, and it does not
+ * build `https://api.telegram.org/file/bot<token>/<file_path>`.
+ *
+ * A downloadable file_path is a relative Telegram path of at most 512 characters:
+ * segments of `[A-Za-z0-9_-]` separated by `/`, no empty segment, no `.` or `..`,
+ * no scheme, query, or backslash. file_size, when present, must be <= maxBytes
+ * (default 20 MiB, the getFile ceiling). A missing file_path is `invalid_file_path`
+ * because the file is outside that download boundary.
+ *
+ * On failure, `code` and `error_code` are both `BotApiError.code` when that
+ * property is a finite number, otherwise a finite `error_code` on the thrown
+ * value. `reason` is `description`, then `message`.
  *
  * @param {object} options
  * @param {(method: string, params: object) => Promise<unknown>} options.apiInjected
@@ -269,13 +290,20 @@ export async function resolveTelegramFile(options) {
       await apiInjected("getFile", { file_id: fileId })
     );
   } catch (error) {
-    const err = /** @type {{ description?: string, message?: string, error_code?: number }} */ (
-      error || {}
+    const err = /** @type {{ code?: number, error_code?: number, description?: string, message?: string, method?: string }} */ (
+      error && typeof error === "object" ? error : {}
     );
+    const code = Number.isFinite(err.code)
+      ? Number(err.code)
+      : Number.isFinite(err.error_code)
+        ? Number(err.error_code)
+        : null;
     return {
       ok: false,
       reason: err.description || err.message || "get_file_failed",
-      error_code: err.error_code,
+      code,
+      error_code: code,
+      ...(typeof err.method === "string" && err.method ? { method: err.method } : {}),
     };
   }
 
@@ -431,11 +459,23 @@ export async function findReusableMedia(options) {
 /**
  * Build a Bot API send* call descriptor using a cached file_id (no upload).
  *
+ * Caption semantics:
+ * - `caption` is sent as plain text. `parseMode` does not apply to it.
+ * - `parseMode` (`'HTML'` or `'MarkdownV2'`) is set only when `trustedCaption`
+ *   is exactly `true`. That flag is the caller stating this caption string is
+ *   trusted markup, not untrusted user text.
+ * - `captionEntities`, when a usable entity list, is attached instead of
+ *   parse_mode. Entities are ignored when `trustedCaption` is true, because
+ *   Telegram rejects `parse_mode` together with `caption_entities`.
+ * - `parseMode` without `trustedCaption: true` does not set `parse_mode`.
+ *
  * @param {{ kind: string, fileId: string }} asset
  * @param {object} options
  * @param {number | string} options.chatId
  * @param {string} [options.caption]
  * @param {'HTML' | 'MarkdownV2'} [options.parseMode]
+ * @param {boolean} [options.trustedCaption]
+ * @param {object[]} [options.captionEntities]
  * @param {number} [options.messageThreadId]
  * @param {boolean} [options.protectContent]
  * @param {boolean} [options.disableNotification]
@@ -449,12 +489,17 @@ export function buildReuseSendPayload(asset, options) {
     chatId,
     caption,
     parseMode,
+    trustedCaption = false,
+    captionEntities,
     messageThreadId,
     protectContent,
     disableNotification,
   } = options || {};
   if (chatId == null || chatId === "") {
     throw new Error("chatId is required");
+  }
+  if (trustedCaption === true && parseMode != null && parseMode !== "HTML" && parseMode !== "MarkdownV2") {
+    throw new Error("parseMode must be HTML or MarkdownV2");
   }
 
   /** @type {Record<string, unknown>} */
@@ -464,7 +509,12 @@ export function buildReuseSendPayload(asset, options) {
   };
   if (typeof caption === "string" && asset.kind !== "sticker" && asset.kind !== "video_note") {
     params.caption = caption;
-    if (parseMode) params.parse_mode = parseMode;
+    if (trustedCaption === true && (parseMode === "HTML" || parseMode === "MarkdownV2")) {
+      params.parse_mode = parseMode;
+    } else {
+      const entities = usableCaptionEntities(caption, captionEntities);
+      if (entities) params.caption_entities = entities;
+    }
   }
   if (Number.isInteger(messageThreadId)) params.message_thread_id = messageThreadId;
   if (typeof protectContent === "boolean") params.protect_content = protectContent;
@@ -520,13 +570,44 @@ function extractExtension(fileName) {
   return fileName.slice(idx).toLowerCase();
 }
 
-/** @param {string} filePath */
+/**
+ * Relative getFile path. The SDK downloads by file_id, so this only accepts the
+ * path shape Telegram returns: no URL, no absolute path, no traversal.
+ * @param {string} filePath
+ */
 function isSafeRelativeFilePath(filePath) {
-  if (!filePath || filePath.length > 512) return false;
-  if (filePath.startsWith("/") || filePath.includes("\\") || filePath.includes("\0")) return false;
-  if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(filePath)) return false;
-  const segments = filePath.split("/");
-  return segments.every((s) => s.length > 0 && s !== "." && s !== "..");
+  if (typeof filePath !== "string" || filePath.length === 0 || filePath.length > 512) return false;
+  return /^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/.test(filePath);
+}
+
+/**
+ * @param {string | null | undefined} caption
+ * @param {unknown} raw
+ * @returns {object[] | null}
+ */
+function usableCaptionEntities(caption, raw) {
+  if (typeof caption !== "string" || caption.length === 0 || !Array.isArray(raw)) return null;
+  /** @type {object[]} */
+  const kept = [];
+  for (const entity of raw) {
+    if (!entity || typeof entity !== "object" || Array.isArray(entity)) continue;
+    const source = /** @type {Record<string, unknown>} */ (entity);
+    const type = source.type;
+    const offset = source.offset;
+    const length = source.length;
+    if (typeof type !== "string" || !/^[a-z0-9_]{1,32}$/i.test(type)) continue;
+    if (!Number.isInteger(offset) || offset < 0) continue;
+    if (!Number.isInteger(length) || length < 1) continue;
+    if (offset + length > caption.length) continue;
+    /** @type {Record<string, unknown>} */
+    const clean = { type, offset, length };
+    if (typeof source.url === "string" && source.url.length > 0 && source.url.length <= 2048) {
+      clean.url = source.url;
+    }
+    kept.push(clean);
+    if (kept.length === 100) break;
+  }
+  return kept.length > 0 ? kept : null;
 }
 
 /** @param {unknown} v */

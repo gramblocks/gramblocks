@@ -6,10 +6,11 @@
   "version": "0.1.1",
   "dependencies": [],
   "integration": [
-    "Copy tgcloud/lib/gramblocks/poll-vote-tracker.js and poll-vote-tracker-schema.js; re-export gbPolls and gbPollVotes from tgcloud/schema.js and migrate.",
+    "Re-export gbPolls and gbPollVotes from tgcloud/schema.js. Run tgcloud migrate --dry-run after deploying to your test bot, then apply the additive schema change. Existing databases need the nullable closed_update_id column before processing updates with this version.",
     "After sending a non-anonymous poll: const sent = await api.sendPoll({ chat_id: chatId, question, options, is_anonymous: false }); await registerPollFromMessage({ db, message: sent });",
     "In tgcloud/handlers/poll_answer.js and tgcloud/handlers/poll.js, use export default async function (payload, ctx) { await handlePollUpdate({ db, update: ctx.update }); }. Telegram dispatches each update type to its own handler. The full update supplies update_id for stale-event checks.",
-    "Read consistent tallies via const tally = await getPollTally({ db, pollId })."
+    "A sequenced update replaces a vote only when its update_id is newer. An earlier vote may arrive after the poll closes and still count if its update_id precedes the close.",
+    "Read consistent tallies via const tally = await getPollTally({ db, pollId }). Counts are SQL aggregates over every vote. votes is capped by maxVotes (default 100) and does not define those counts."
   ],
   "sources": [
     "https://core.telegram.org/bots/api#pollanswer",

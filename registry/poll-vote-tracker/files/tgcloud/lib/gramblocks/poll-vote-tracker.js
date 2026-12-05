@@ -4,8 +4,12 @@
  * Telegram delivers non-anonymous poll votes as Update.poll_answer (carrying
  * poll_id, user or voter_chat, and the voter's full current option_ids array,
  * which is [] when retracted) and Update.poll for poll state/closure changes.
- * Updates may arrive out of order or be replayed; this module enforces
- * monotonic update_id checks and idempotent last-vote persistence.
+ * Updates may arrive out of order or be replayed. Sequenced writes are
+ * monotonic on update_id. An update with no update_id does not overwrite a row
+ * whose last_update_id is already >= 1. A vote whose update_id is strictly
+ * less than the poll's closed_update_id is still applied after the close
+ * update has been stored. Tallies are SQL aggregates; the returned vote list
+ * is a separate bounded page and does not define the counts.
  *
  * @see https://core.telegram.org/bots/api#pollanswer
  * @see https://core.telegram.org/bots/api#poll
@@ -39,6 +43,11 @@ export function resolvePollVoter(pollAnswer) {
 /**
  * Register a poll from a Bot API Poll object (e.g. from sendPoll().poll).
  *
+ * Closure is monotonic: a later registerPoll call cannot reopen a closed poll
+ * and cannot clear closed_update_id or last_update_id. A poll inserted already
+ * closed has closed_update_id NULL, so no later vote can prove it preceded the
+ * close.
+ *
  * @param {object} options
  * @param {SdkDb} options.db
  * @param {object} options.poll
@@ -64,11 +73,11 @@ export async function registerPoll(options) {
   await db.run(
     `INSERT INTO gb_polls (
        poll_id, chat_id, message_id, question, options_json, option_count,
-       allows_multiple_answers, is_anonymous, is_closed, last_update_id,
+       allows_multiple_answers, is_anonymous, is_closed, closed_update_id, last_update_id,
        total_voter_count, created_at, updated_at
      ) VALUES (
        :poll_id, :chat_id, :message_id, :question, :options_json, :option_count,
-       :multi, :anon, :closed, 0, :total, :now, :now
+       :multi, :anon, :closed, NULL, 0, :total, :now, :now
      )
      ON CONFLICT(poll_id) DO UPDATE SET
        chat_id = COALESCE(excluded.chat_id, gb_polls.chat_id),
@@ -78,7 +87,7 @@ export async function registerPoll(options) {
        option_count = excluded.option_count,
        allows_multiple_answers = excluded.allows_multiple_answers,
        is_anonymous = excluded.is_anonymous,
-       is_closed = excluded.is_closed,
+       is_closed = MAX(gb_polls.is_closed, excluded.is_closed),
        total_voter_count = excluded.total_voter_count,
        updated_at = excluded.updated_at`,
     {
@@ -129,6 +138,19 @@ export async function registerPollFromMessage(options) {
 /**
  * Apply a Telegram PollAnswer update idempotently while ignoring stale updates.
  *
+ * Ordering:
+ * - `updateId === null` is unsequenced. It inserts a vote with last_update_id 0,
+ *   or replaces a vote that is still 0. It does not overwrite last_update_id >= 1
+ *   (`unsequenced_update`). update_id 0 is stored as 0 and is not a known order.
+ * - A sequenced update applies only when it is strictly newer than last_update_id.
+ *   An equal id is `stale_update` with `duplicate: true`. A lower id is `stale_update`.
+ * - If the poll is closed, the vote still applies when updateId is strictly less
+ *   than closed_update_id (a legitimate vote that arrived after the close update).
+ *   A closed poll whose closed_update_id is NULL rejects every vote (`poll_closed`),
+ *   because nothing proves the vote came first. A vote with updateId greater than
+ *   or equal to closed_update_id is `poll_closed`.
+ * - The closed check and the monotonic write are one INSERT…SELECT statement.
+ *
  * @param {object} options
  * @param {SdkDb} options.db
  * @param {object} options.pollAnswer
@@ -162,9 +184,6 @@ export async function applyPollAnswerUpdate(options) {
   if (Number(pollRow.is_anonymous) === 1) {
     return { applied: false, stale: false, reason: "anonymous_poll" };
   }
-  if (Number(pollRow.is_closed) === 1) {
-    return { applied: false, stale: false, reason: "poll_closed" };
-  }
 
   if (!Array.isArray(pollAnswer.option_ids)) {
     return { applied: false, stale: false, reason: "invalid_option_ids" };
@@ -189,59 +208,19 @@ export async function applyPollAnswerUpdate(options) {
   }
 
   const optionIdsJson = JSON.stringify(validated);
+  const hasUpdate = updateId !== null ? 1 : 0;
   const prevRow = await db.get(
     `SELECT option_ids_json, last_update_id FROM gb_poll_votes
      WHERE poll_id = :poll_id AND voter_key = :voter_key`,
     { ":poll_id": pollAnswer.poll_id, ":voter_key": voter.voterKey },
   );
 
-  if (updateId !== null) {
-    const res = await db.run(
-      `INSERT INTO gb_poll_votes (
-         poll_id, voter_key, voter_type, voter_id, option_ids_json, last_update_id, updated_at
-       ) VALUES (
-         :poll_id, :voter_key, :voter_type, :voter_id, :option_ids_json, :update_id, :now
-       )
-       ON CONFLICT(poll_id, voter_key) DO UPDATE SET
-         option_ids_json = excluded.option_ids_json,
-         last_update_id = excluded.last_update_id,
-         updated_at = excluded.updated_at
-       WHERE gb_poll_votes.last_update_id < excluded.last_update_id
-       RETURNING option_ids_json, last_update_id`,
-      {
-        ":poll_id": pollAnswer.poll_id,
-        ":voter_key": voter.voterKey,
-        ":voter_type": voter.voterType,
-        ":voter_id": voter.voterId,
-        ":option_ids_json": optionIdsJson,
-        ":update_id": updateId,
-        ":now": now,
-      },
-    );
-
-    if (res.rowsAffected === 0) {
-      const currentUpdateId = prevRow ? Number(prevRow.last_update_id) : null;
-      return {
-        applied: false,
-        stale: true,
-        duplicate: currentUpdateId === updateId,
-        reason: "stale_update",
-      };
-    }
-
-    return {
-      applied: true,
-      stale: false,
-      changed: !prevRow || String(prevRow.option_ids_json) !== optionIdsJson,
-      retracted: validated.length === 0,
-      pollId: pollAnswer.poll_id,
-      voterKey: voter.voterKey,
-      optionIds: validated,
-    };
-  }
-
-  // Without updateId: idempotent overwrite only when selection changed.
-  if (prevRow && String(prevRow.option_ids_json) === optionIdsJson) {
+  if (
+    hasUpdate === 0 &&
+    prevRow &&
+    String(prevRow.option_ids_json) === optionIdsJson &&
+    Number(prevRow.last_update_id) === 0
+  ) {
     return {
       applied: true,
       stale: false,
@@ -253,29 +232,61 @@ export async function applyPollAnswerUpdate(options) {
     };
   }
 
-  await db.run(
+  const res = await db.run(
     `INSERT INTO gb_poll_votes (
        poll_id, voter_key, voter_type, voter_id, option_ids_json, last_update_id, updated_at
-     ) VALUES (
-       :poll_id, :voter_key, :voter_type, :voter_id, :option_ids_json, 0, :now
+     )
+     SELECT
+       :poll_id, :voter_key, :voter_type, :voter_id, :option_ids_json,
+       CASE WHEN :has_update = 1 THEN :update_id ELSE 0 END,
+       :now
+     WHERE EXISTS (
+       SELECT 1 FROM gb_polls
+       WHERE poll_id = :poll_id
+         AND is_anonymous = 0
+         AND (
+           is_closed = 0
+           OR (
+             :has_update = 1
+             AND closed_update_id IS NOT NULL
+             AND :update_id < closed_update_id
+           )
+         )
      )
      ON CONFLICT(poll_id, voter_key) DO UPDATE SET
+       voter_type = excluded.voter_type,
+       voter_id = excluded.voter_id,
        option_ids_json = excluded.option_ids_json,
-       updated_at = excluded.updated_at`,
+       last_update_id = excluded.last_update_id,
+       updated_at = excluded.updated_at
+     WHERE (
+       :has_update = 1
+       AND gb_poll_votes.last_update_id < excluded.last_update_id
+     ) OR (
+       :has_update = 0
+       AND gb_poll_votes.last_update_id = 0
+     )
+     RETURNING option_ids_json, last_update_id`,
     {
       ":poll_id": pollAnswer.poll_id,
       ":voter_key": voter.voterKey,
       ":voter_type": voter.voterType,
       ":voter_id": voter.voterId,
       ":option_ids_json": optionIdsJson,
+      ":update_id": updateId ?? 0,
+      ":has_update": hasUpdate,
       ":now": now,
     },
   );
 
+  if (res.rowsAffected === 0 || !Array.isArray(res.rows) || res.rows.length === 0) {
+    return explainRejectedVote(db, pollAnswer.poll_id, voter.voterKey, updateId);
+  }
+
   return {
     applied: true,
     stale: false,
-    changed: true,
+    changed: !prevRow || String(prevRow.option_ids_json) !== optionIdsJson,
     retracted: validated.length === 0,
     pollId: pollAnswer.poll_id,
     voterKey: voter.voterKey,
@@ -285,7 +296,19 @@ export async function applyPollAnswerUpdate(options) {
 
 /**
  * Apply a Telegram Update.poll state change (e.g. poll closure or server counts).
- * Ignores stale updateId values when present.
+ *
+ * Ordering:
+ * - A sequenced update applies only when updateId is strictly greater than
+ *   last_update_id. An equal or lower id is `stale_update`.
+ * - An update with updateId null applies only while last_update_id is still 0.
+ *   Once a sequenced update has been stored (last_update_id >= 1), an
+ *   unsequenced update is `unsequenced_update` and changes nothing.
+ * - Closure is monotonic. is_closed stays 1 after the first applied close.
+ *   closed_update_id is set to that closing update's id when the update was
+ *   sequenced and closed_update_id was NULL. Later updates do not move it and
+ *   cannot reopen the poll. A close without updateId leaves closed_update_id
+ *   NULL. isClosed in the result is the stored flag, which can stay true when
+ *   the incoming poll says it is open.
  *
  * @param {object} options
  * @param {SdkDb} options.db
@@ -318,35 +341,49 @@ export async function applyPollStateUpdate(options) {
       }))
     : null;
 
-  const updateSql =
-    updateId !== null
-      ? `UPDATE gb_polls
-         SET is_closed = :closed,
-             total_voter_count = :total,
-             options_json = COALESCE(:options_json, options_json),
-             last_update_id = :update_id,
-             updated_at = :now
-         WHERE poll_id = :poll_id AND last_update_id < :update_id`
-      : `UPDATE gb_polls
-         SET is_closed = :closed,
-             total_voter_count = :total,
-             options_json = COALESCE(:options_json, options_json),
-             updated_at = :now
-         WHERE poll_id = :poll_id`;
+  const hasUpdate = updateId !== null ? 1 : 0;
+  const res = await db.run(
+    `UPDATE gb_polls
+     SET is_closed = CASE WHEN gb_polls.is_closed = 1 OR :closed = 1 THEN 1 ELSE 0 END,
+         closed_update_id = CASE
+           WHEN :closed = 1 AND :has_update = 1 AND gb_polls.closed_update_id IS NULL THEN :update_id
+           ELSE gb_polls.closed_update_id
+         END,
+         total_voter_count = :total,
+         options_json = COALESCE(:options_json, options_json),
+         last_update_id = CASE WHEN :has_update = 1 THEN :update_id ELSE gb_polls.last_update_id END,
+         updated_at = :now
+     WHERE poll_id = :poll_id
+       AND (
+         (:has_update = 1 AND gb_polls.last_update_id < :update_id)
+         OR (:has_update = 0 AND gb_polls.last_update_id = 0)
+       )
+     RETURNING is_closed, closed_update_id`,
+    {
+      ":closed": poll.is_closed ? 1 : 0,
+      ":has_update": hasUpdate,
+      ":update_id": updateId ?? 0,
+      ":total": Number.isFinite(poll.total_voter_count) ? Number(poll.total_voter_count) : 0,
+      ":options_json": normalizedOptions ? JSON.stringify(normalizedOptions) : null,
+      ":now": now,
+      ":poll_id": poll.id,
+    },
+  );
 
-  const res = await db.run(updateSql, {
-    ":closed": poll.is_closed ? 1 : 0,
-    ":total": Number.isFinite(poll.total_voter_count) ? Number(poll.total_voter_count) : 0,
-    ":options_json": normalizedOptions ? JSON.stringify(normalizedOptions) : null,
-    ":now": now,
-    ":poll_id": poll.id,
-    ...(updateId !== null ? { ":update_id": updateId } : {}),
-  });
-
-  if (res.rowsAffected === 0) {
+  if (res.rowsAffected === 0 || !Array.isArray(res.rows) || res.rows.length === 0) {
+    if (updateId === null) {
+      return { applied: false, stale: false, reason: "unsequenced_update" };
+    }
     return { applied: false, stale: true, reason: "stale_update" };
   }
-  return { applied: true, stale: false, isClosed: Boolean(poll.is_closed), pollId: poll.id };
+  const row = res.rows[0];
+  return {
+    applied: true,
+    stale: false,
+    isClosed: Number(row.is_closed) === 1,
+    closedUpdateId: row.closed_update_id == null ? null : Number(row.closed_update_id),
+    pollId: poll.id,
+  };
 }
 
 /**
@@ -385,17 +422,27 @@ export async function handlePollUpdate(options) {
 }
 
 /**
- * Compute consistent tallies directly from stored last-vote rows.
+ * Compute consistent tallies from stored last-vote rows.
+ *
+ * `activeVoters`, `retractedVoters`, and each option's `trackedVotes` are SQL
+ * aggregates over every vote row. Option indexes are counted only when they
+ * fall in `0 .. option_count-1`. `votes` is a separate page ordered by
+ * voter_key and capped by `maxVotes` (default 100, maximum 1000; 0 returns no
+ * vote rows). The page does not change the aggregates.
  *
  * @param {object} options
  * @param {SdkDb} options.db
  * @param {string} options.pollId
+ * @param {number} [options.maxVotes=100]
  */
 export async function getPollTally(options) {
-  const { db, pollId } = options || {};
+  const { db, pollId, maxVotes = 100 } = options || {};
   assertDb(db);
   if (typeof db.all !== "function") throw new Error("db.all is required");
   if (typeof pollId !== "string" || !pollId) throw new Error("pollId is required");
+  if (!Number.isInteger(maxVotes) || maxVotes < 0 || maxVotes > 1000) {
+    throw new Error("maxVotes must be an integer in 0..1000");
+  }
 
   const poll = await db.get(
     `SELECT poll_id, chat_id, message_id, question, options_json, option_count,
@@ -405,28 +452,48 @@ export async function getPollTally(options) {
   );
   if (!poll) return null;
 
-  const voteRows = await db.all(
-    `SELECT voter_key, voter_type, voter_id, option_ids_json, last_update_id, updated_at
-     FROM gb_poll_votes WHERE poll_id = :poll_id ORDER BY voter_key ASC`,
+  const optionCount = Number(poll.option_count);
+  const summary = await db.get(
+    `SELECT
+       SUM(CASE WHEN json_array_length(option_ids_json) > 0 THEN 1 ELSE 0 END) AS active_voters,
+       SUM(CASE WHEN json_array_length(option_ids_json) = 0 THEN 1 ELSE 0 END) AS retracted_voters
+     FROM gb_poll_votes
+     WHERE poll_id = :poll_id`,
     { ":poll_id": pollId },
   );
+  const countRows = await db.all(
+    `SELECT CAST(je.value AS INTEGER) AS option_index, COUNT(*) AS votes
+     FROM gb_poll_votes AS v, json_each(v.option_ids_json) AS je
+     WHERE v.poll_id = :poll_id
+       AND CAST(je.value AS INTEGER) >= 0
+       AND CAST(je.value AS INTEGER) < :option_count
+     GROUP BY CAST(je.value AS INTEGER)`,
+    { ":poll_id": pollId, ":option_count": optionCount },
+  );
+  const voteRows =
+    maxVotes === 0
+      ? []
+      : await db.all(
+          `SELECT voter_key, voter_type, voter_id, option_ids_json, last_update_id, updated_at
+           FROM gb_poll_votes
+           WHERE poll_id = :poll_id
+           ORDER BY voter_key ASC
+           LIMIT :limit`,
+          { ":poll_id": pollId, ":limit": maxVotes },
+        );
 
   const optionsMeta = JSON.parse(String(poll.options_json));
-  const counts = new Array(Number(poll.option_count)).fill(0);
-  let activeVoters = 0;
-  let retractedVoters = 0;
+  const counts = new Array(optionCount).fill(0);
+  for (const row of countRows) {
+    const index = Number(row.option_index);
+    if (index >= 0 && index < counts.length) counts[index] = Number(row.votes);
+  }
+  const activeVoters = Number(summary?.active_voters ?? 0);
+  const retractedVoters = Number(summary?.retracted_voters ?? 0);
   const votes = [];
 
   for (const r of voteRows) {
     const optionIds = JSON.parse(String(r.option_ids_json));
-    if (optionIds.length > 0) {
-      activeVoters += 1;
-      for (const idx of optionIds) {
-        if (idx >= 0 && idx < counts.length) counts[idx] += 1;
-      }
-    } else {
-      retractedVoters += 1;
-    }
     votes.push({
       voterKey: String(r.voter_key),
       voterType: String(r.voter_type),
@@ -453,6 +520,42 @@ export async function getPollTally(options) {
       reportedVoterCount: opt.voterCount,
     })),
     votes,
+  };
+}
+
+/**
+ * @param {SdkDb} db
+ * @param {string} pollId
+ * @param {string} voterKey
+ * @param {number | null} updateId
+ */
+async function explainRejectedVote(db, pollId, voterKey, updateId) {
+  const poll = await db.get(
+    `SELECT is_anonymous, is_closed, closed_update_id FROM gb_polls WHERE poll_id = :poll_id`,
+    { ":poll_id": pollId },
+  );
+  if (!poll) return { applied: false, stale: false, reason: "unknown_poll" };
+  if (Number(poll.is_anonymous) === 1) {
+    return { applied: false, stale: false, reason: "anonymous_poll" };
+  }
+  const closedAt = poll.closed_update_id == null ? null : Number(poll.closed_update_id);
+  const priorToClose = updateId !== null && closedAt !== null && updateId < closedAt;
+  if (Number(poll.is_closed) === 1 && !priorToClose) {
+    return { applied: false, stale: false, reason: "poll_closed" };
+  }
+  if (updateId === null) {
+    return { applied: false, stale: false, reason: "unsequenced_update" };
+  }
+  const vote = await db.get(
+    `SELECT last_update_id FROM gb_poll_votes WHERE poll_id = :poll_id AND voter_key = :voter_key`,
+    { ":poll_id": pollId, ":voter_key": voterKey },
+  );
+  if (!vote) return { applied: false, stale: false, reason: "not_admitted" };
+  return {
+    applied: false,
+    stale: true,
+    duplicate: Number(vote.last_update_id) === updateId,
+    reason: "stale_update",
   };
 }
 
