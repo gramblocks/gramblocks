@@ -3,13 +3,15 @@
   "name": "Moderation reports",
   "description": "Accept user reports and route them to a configured staff chat, with admin-gated close actions over callback_query.",
   "category": "community",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "dependencies": ["admin-acl", "html-format", "callback-router"],
   "integration": [
     "Install admin-acl, html-format, and callback-router first.",
-    "Copy tgcloud/lib/gramblocks/mod-report.js (and optional mod-report-schema.js) into the project.",
-    "On /report (optionally as reply): draftReportFromMessage then submitReport({ apiInjected, store, draft, staffChatId }).",
-    "Register callback route 'rpt' to call handleReportStaffAction with originChatId set to the moderated group, not a client-supplied value."
+    "Copy tgcloud/lib/gramblocks/mod-report.js (and optional mod-report-schema.js) into the project. Re-export gbModReports and apply MOD_REPORT_DDL / migrate.",
+    "Wire createSqliteReportStore(db) (or createMemoryReportStore for tests).",
+    "On /report (optionally as reply): draftReportFromMessage then submitReport({ apiInjected, store, draft, staffChatId }). Pass a stable eventId (update:<id> or msg:chat:message) so replays do not notify staff twice.",
+    "If submitReport returns notify_incomplete or notify_failed, call notifyReportStaff explicitly — do not re-submit the same eventId expecting an automatic Bot API retry.",
+    "Register callback route 'rpt' to call handleReportStaffAction with originChatId set to the moderated group and staffChatId set to the staff notify chat, never client-supplied values."
   ],
   "sources": [
     "https://core.telegram.org/bots/api#sendmessage",

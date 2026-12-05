@@ -3,12 +3,14 @@
   "name": "Support desk",
   "description": "Open per-user forum topics in a staff group, relay private messages, and admin-gate staff replies; topic close is opt-in.",
   "category": "community",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "dependencies": ["admin-acl", "html-format"],
   "integration": [
     "Install admin-acl and html-format first.",
-    "Copy tgcloud/lib/gramblocks/support-desk.js (and optional support-desk-schema.js) into the project.",
+    "Copy tgcloud/lib/gramblocks/support-desk.js (and optional support-desk-schema.js) into the project. Re-export gbSupportTickets and apply SUPPORT_DESK_DDL / migrate.",
+    "Wire createSqliteSupportStore(db) (or createMemorySupportStore for tests). Lookups are scoped by staffChatId.",
     "Configure a forum-enabled staffChatId. In handlers/message.js: if chat.type === 'private', await relayUserToStaff({ apiInjected, store, message, staffChatId }); if message.message_thread_id is set in the staff chat, await relayStaffToUser({ apiInjected, store, message }).",
+    "openSupportTicket uses a two-phase claim→createForumTopic→adopt flow. Never auto-retry createForumTopic after an ambiguous failure; use abandonPendingSupportClaim, adoptSupportThread, or sendSupportTicketIntro explicitly.",
     "Call closeSupportTicket with allowCloseTopic: true only when intentionally closing forum topics and actorValidated: true after identity checks."
   ],
   "sources": [
