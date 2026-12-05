@@ -238,7 +238,7 @@ describe("gramblocks CLI", () => {
     assert.equal(still, "export const leaf = 'custom';\n");
   });
 
-  it("preserves drift on update and applies clean upstream bumps", async () => {
+  it("blocks drifted updates when upstream changed; applies clean upstream bumps", async () => {
     const project = await makeProject();
     const v1 = fixtureRegistry();
     const first = await invoke(["add", "leaf-block", "--cwd", project, "--json"], {
@@ -246,7 +246,7 @@ describe("gramblocks CLI", () => {
     });
     assert.equal(first.exitCode, 0);
 
-    // Local edit → drift preserved
+    // Local edit + upstream change → conflict; installed version preserved
     const leafPath = path.join(project, "tgcloud/lib/gramblocks/leaf.js");
     await writeFile(leafPath, "export const leaf = 'local';\n");
 
@@ -254,10 +254,13 @@ describe("gramblocks CLI", () => {
     const drifted = await invoke(["update", "leaf-block", "--cwd", project, "--json"], {
       registry: v2,
     });
-    assert.equal(drifted.exitCode, 0);
+    assert.equal(drifted.exitCode, 2);
     const driftedBody = JSON.parse(drifted.stdout);
-    assert.ok(driftedBody.drift.length >= 1);
+    assert.equal(driftedBody.ok, false);
+    assert.ok(driftedBody.conflicts.some((c) => c.code === "DRIFT_UPSTREAM"));
     assert.equal(await readFile(leafPath, "utf8"), "export const leaf = 'local';\n");
+    const locked = JSON.parse(await readFile(path.join(project, ".gramblocks-lock.json"), "utf8"));
+    assert.equal(locked.blocks["leaf-block"].version, "1.0.0");
 
     // Clean project gets update write
     const clean = await makeProject();
@@ -286,8 +289,10 @@ describe("gramblocks CLI", () => {
     await writeFile(leafPath, "export const leaf = 'edited';\n");
 
     const status = await invoke(["status", "--cwd", project, "--json"]);
-    assert.equal(status.exitCode, 0);
+    assert.equal(status.exitCode, 1);
     const body = JSON.parse(status.stdout);
+    assert.equal(body.ok, false);
+    assert.match(body.message, /issues/i);
     assert.ok(body.interruptionNote);
     const leaf = body.blocks.find((b) => b.id === "leaf-block");
     assert.equal(leaf.status, "drift");
