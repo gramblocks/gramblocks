@@ -44,7 +44,7 @@ const COLUMN_RE = /^[a-z][a-z0-9_]*$/;
 export async function upsertUserProfile(options) {
   const { db, userId, displayName = null, meta = {}, now = Date.now() } = options || {};
   assertDb(db);
-  if (!Number.isInteger(userId)) throw new Error("userId must be an integer");
+  assertUserId(userId);
   await db.run(
     `INSERT INTO gb_user_profiles (user_id, display_name, meta_json, updated_at)
      VALUES (:user_id, :display_name, :meta, :now)
@@ -77,22 +77,22 @@ export async function exportUserData(options) {
     now = Date.now(),
   } = options || {};
   assertDb(db);
-  if (!Number.isInteger(userId)) throw new Error("userId must be an integer");
+  assertUserId(userId);
   if (!Array.isArray(sources) || sources.length === 0) throw new Error("sources required");
 
   /** @type {Record<string, object[]>} */
   const data = {};
-  /** @type {{ name: string, count: number }[]} */
+  /** @type {{ name: string, count: number, truncated: boolean }[]} */
   const summary = [];
 
   for (const source of sources) {
     const { table, userIdColumn, name, limit } = normalizeSource(source);
     const rows = await db.all(
       `SELECT * FROM ${table} WHERE ${userIdColumn} = :user_id LIMIT :limit`,
-      { ":user_id": userId, ":limit": limit },
+      { ":user_id": userId, ":limit": limit + 1 },
     );
-    data[name] = rows;
-    summary.push({ name, count: rows.length });
+    data[name] = rows.slice(0, limit);
+    summary.push({ name, count: data[name].length, truncated: rows.length > limit });
   }
 
   await db.run(
@@ -105,7 +105,7 @@ export async function exportUserData(options) {
     },
   );
 
-  return { userId, exportedAt: now, data, summary };
+  return { userId, exportedAt: now, data, summary, complete: summary.every((item) => !item.truncated) };
 }
 
 /**
@@ -123,10 +123,10 @@ export async function deleteUserData(options) {
     now = Date.now(),
   } = options || {};
   assertDb(db);
-  if (!Number.isInteger(userId)) throw new Error("userId must be an integer");
+  assertUserId(userId);
   if (!Array.isArray(sources) || sources.length === 0) throw new Error("sources required");
 
-  /** @type {{ name: string, deleted: number }[]} */
+  /** @type {{ name: string, deleted: number, remaining: boolean }[]} */
   const summary = [];
   for (const source of sources) {
     const { table, userIdColumn, name, limit } = normalizeSource(source);
@@ -141,7 +141,11 @@ export async function deleteUserData(options) {
          )`,
       { ":user_id": userId, ":limit": limit },
     );
-    summary.push({ name, deleted: deleted.rowsAffected });
+    const remaining = await db.get(
+      `SELECT 1 AS remaining FROM ${table} WHERE ${userIdColumn} = :user_id LIMIT 1`,
+      { ":user_id": userId },
+    );
+    summary.push({ name, deleted: deleted.rowsAffected, remaining: Boolean(remaining) });
   }
 
   await db.run(
@@ -154,7 +158,7 @@ export async function deleteUserData(options) {
     },
   );
 
-  return { userId, deletedAt: now, summary };
+  return { userId, deletedAt: now, summary, complete: summary.every((item) => !item.remaining) };
 }
 
 /**
@@ -166,7 +170,7 @@ function normalizeSource(source) {
   const table = String(source.table || "");
   const userIdColumn = String(source.userIdColumn || "");
   const limit = source.limit == null ? 500 : Number(source.limit);
-  if (!name || name.length > 64) throw new Error("source.name invalid");
+  if (!name || name.length > 64 || Object.hasOwn(Object.prototype, name)) throw new Error("source.name invalid");
   if (!TABLE_RE.test(table)) throw new Error(`refusing table name: ${table}`);
   if (!COLUMN_RE.test(userIdColumn)) throw new Error(`refusing column name: ${userIdColumn}`);
   if (!Number.isInteger(limit) || limit < 1 || limit > 5000) {
@@ -182,4 +186,8 @@ function assertDb(db) {
   if (!db || typeof db.run !== "function" || typeof db.get !== "function" || typeof db.all !== "function") {
     throw new Error("db with run/get/all is required");
   }
+}
+
+function assertUserId(userId) {
+  if (!Number.isSafeInteger(userId) || userId <= 0) throw new Error("userId must be a positive Telegram user ID");
 }

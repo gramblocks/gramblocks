@@ -550,6 +550,20 @@ describe("operation-journal", () => {
 });
 
 describe("user-data-retention", () => {
+  it("reports when a configured batch leaves user data behind", async () => {
+    await db.run("CREATE TABLE gb_privacy_rows (id INTEGER PRIMARY KEY, user_id INTEGER)");
+    await db.run("INSERT INTO gb_privacy_rows (user_id) VALUES (42), (42), (43)");
+    const options = { db, userId: 42, sources: [
+      { name: "history", table: "gb_privacy_rows", userIdColumn: "user_id", limit: 1 },
+    ] };
+    const exported = await exportUserData(options);
+    assert.equal(exported.complete, false);
+    assert.equal(exported.summary[0].truncated, true);
+    assert.equal((await deleteUserData(options)).complete, false);
+    assert.equal((await deleteUserData(options)).complete, true);
+    assert.equal((await db.get("SELECT user_id FROM gb_privacy_rows")).user_id, 43);
+  });
+
   it("exports and deletes user rows with isolation and audit log", async () => {
     await upsertUserProfile({
       db,
