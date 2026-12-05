@@ -14,8 +14,8 @@ export const gbSubscriberPreferences = table(
     consentSource: text('consent_source').notNull(),
     updatedAtMs: integer('updated_at_ms').notNull(),
   },
-  (t) => [
-    index('idx_gb_sub_prefs_topic_optin_id').on(t.topic, t.optedIn, t.id),
-    index('idx_gb_sub_prefs_user').on(t.userId),
-  ]
+  (t) => ({
+    idx_gb_sub_prefs_topic_optin_id: index('idx_gb_sub_prefs_topic_optin_id').on(t.topic, t.optedIn, t.id),
+    idx_gb_sub_prefs_user: index('idx_gb_sub_prefs_user').on(t.userId),
+  })
 );

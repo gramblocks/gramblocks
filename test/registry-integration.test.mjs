@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, posix } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createContext, SourceTextModule, SyntheticModule } from 'node:vm'
@@ -98,6 +99,7 @@ test('deployed modules load together with the Telegram import boundary and no No
 
   const tables = new Map()
   const schemaExports = new Map()
+  const schemaLocations = new Map()
   for (const id of files.keys()) {
     for (const [name, value] of Object.entries(modules.get(id).namespace)) {
       if (!value?.__table) continue
@@ -106,6 +108,71 @@ test('deployed modules load together with the Telegram import boundary and no No
       assert.ok(!schemaExports.has(name) || schemaExports.get(name) === value, `Duplicate schema export ${name}`)
       tables.set(value.__table, value)
       schemaExports.set(name, value)
+      if (/(?:[._-]schema)\.js$/.test(id)) schemaLocations.set(name, id)
     }
   }
+  assert.ok(tables.size > 0, 'expected a populated composed schema')
+  assert.equal(schemaLocations.size, schemaExports.size)
+  const schema = new SourceTextModule(
+    [...schemaLocations].map(([name, id]) => `export { ${name} } from ${JSON.stringify(id)}`).join('\n'),
+    { context, identifier: 'tgcloud/schema.js' },
+  )
+  await schema.link((id) => modules.get(id))
+  await schema.evaluate()
+  assert.deepEqual(Object.keys(schema.namespace).sort(), [...schemaExports.keys()].sort())
+
+  const db = new DatabaseSync(':memory:')
+  try {
+    db.exec('PRAGMA foreign_keys = OFF')
+    for (const table of Object.values(schema.namespace)) applyDeclaredSchema(db, table)
+    const installed = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all()
+    assert.deepEqual(installed.map(({ name }) => name).sort(), [...tables.keys()].sort())
+    db.exec('CREATE TABLE gb_migration_probe (id INTEGER PRIMARY KEY, value TEXT NOT NULL)')
+    db.prepare('INSERT INTO gb_migration_probe VALUES (?, ?)').run(1, 'preserve')
+    db.exec('ALTER TABLE gb_migration_probe ADD COLUMN revised INTEGER DEFAULT 0 NOT NULL')
+    assert.equal(db.prepare('SELECT value FROM gb_migration_probe WHERE id = 1').get().value, 'preserve')
+    assert.equal(db.prepare('SELECT revised FROM gb_migration_probe WHERE id = 1').get().revised, 0)
+  } finally {
+    db.close()
+  }
+
 })
+
+// Execute the declarations on local SQLite to catch duplicate names, illegal
+// column combinations and malformed indexes. Telegram's migrator is exercised separately.
+function applyDeclaredSchema(db, table) {
+  const quote = (identifier) => {
+    assert.match(identifier, /^[a-z][a-z0-9_]*$/i)
+    return `"${identifier}"`
+  }
+  const types = { integer: 'INTEGER', text: 'TEXT', real: 'REAL', blob: 'BLOB', boolean: 'INTEGER', json: 'TEXT' }
+  const fields = Object.values(table.__columns).map((column) => {
+    const type = types[column.type]
+    assert.ok(type)
+    const parts = [quote(column.name), type]
+    if (column.pk) parts.push('PRIMARY KEY')
+    if (column.pk?.autoIncrement) parts.push('AUTOINCREMENT')
+    if (column.notNullable) parts.push('NOT NULL')
+    if (column.isUnique) parts.push('UNIQUE')
+    if (column.defaultValue !== undefined) {
+      const value = column.defaultValue
+      assert.ok(typeof value === 'string' || Number.isSafeInteger(value), `unsupported default on ${column.name}`)
+      parts.push('DEFAULT', typeof value === 'string' ? `'${value.replaceAll("'", "''")}'` : String(value))
+    }
+    return parts.join(' ')
+  })
+  const indexes = []
+  for (const extra of Object.values(table.__extras)) {
+    if (extra.primaryKey) fields.push(`PRIMARY KEY (${extra.primaryKey.map(({ name }) => quote(name)).join(', ')})`)
+    else {
+      assert.ok(extra.name && extra.columns?.length, `unsupported extra on ${table.__table}`)
+      indexes.push(extra)
+    }
+  }
+  const name = quote(table.__table)
+  db.exec(`CREATE TABLE ${name} (${fields.join(', ')})`)
+  for (const index of indexes) {
+    const columns = index.columns.map(({ name }) => quote(name)).join(', ')
+    db.exec(`CREATE ${index.unique ? 'UNIQUE ' : ''}INDEX ${quote(index.name)} ON ${name} (${columns})`)
+  }
+}

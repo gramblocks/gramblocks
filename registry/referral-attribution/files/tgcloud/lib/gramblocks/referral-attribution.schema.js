@@ -12,7 +12,7 @@ export const gbReferralCodes = table(
     active: integer('active').notNull().default(1),
     createdAtMs: integer('created_at_ms').notNull(),
   },
-  (t) => [index('idx_gb_ref_codes_owner').on(t.ownerUserId)]
+  (t) => ({idx_gb_ref_codes_owner: index('idx_gb_ref_codes_owner').on(t.ownerUserId)})
 );
 
 /**
@@ -27,5 +27,5 @@ export const gbReferralAttributions = table(
     campaignKey: text('campaign_key').notNull(),
     attributedAtMs: integer('attributed_at_ms').notNull(),
   },
-  (t) => [index('idx_gb_ref_attr_referrer').on(t.referrerUserId, t.attributedAtMs)]
+  (t) => ({idx_gb_ref_attr_referrer: index('idx_gb_ref_attr_referrer').on(t.referrerUserId, t.attributedAtMs)})
 );

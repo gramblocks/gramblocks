@@ -19,8 +19,8 @@ export const gbLeadSubmissions = table(
     status: text('status').notNull().default('received'),
     createdAtMs: integer('created_at_ms').notNull(),
   },
-  (t) => [
-    index('idx_gb_leads_actor_created').on(t.actorId, t.createdAtMs),
-    index('idx_gb_leads_campaign_created').on(t.campaignKey, t.createdAtMs),
-  ]
+  (t) => ({
+    idx_gb_leads_actor_created: index('idx_gb_leads_actor_created').on(t.actorId, t.createdAtMs),
+    idx_gb_leads_campaign_created: index('idx_gb_leads_campaign_created').on(t.campaignKey, t.createdAtMs),
+  })
 );

@@ -77,5 +77,8 @@ export function table(name, columns, extras) {
     t[key] = col;
   }
   t.__extras = extras ? extras(t) : {};
+  if (!t.__extras || typeof t.__extras !== "object" || Array.isArray(t.__extras)) {
+    throw new TypeError(`${name} extras must be a named record`);
+  }
   return t;
 }

@@ -36,5 +36,5 @@ export const gbEditorialItems = table(
     lastPublishError: text('last_publish_error'),
     createdAtMs: integer('created_at_ms').notNull(),
   },
-  (t) => [index('idx_gb_editorial_channel_status').on(t.channelKey, t.status)]
+  (t) => ({idx_gb_editorial_channel_status: index('idx_gb_editorial_channel_status').on(t.channelKey, t.status)})
 );

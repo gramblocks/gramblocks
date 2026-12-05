@@ -15,7 +15,7 @@ export const gbLeaderboardEvents = table(
     score: integer('score').notNull(),
     recordedAtMs: integer('recorded_at_ms').notNull(),
   },
-  (t) => [index('idx_gb_lb_events_board_player').on(t.boardKey, t.playerId)]
+  (t) => ({idx_gb_lb_events_board_player: index('idx_gb_lb_events_board_player').on(t.boardKey, t.playerId)})
 );
 
 /**
@@ -35,5 +35,5 @@ export const gbLeaderboardEntries = table(
     achievedAtMs: integer('achieved_at_ms').notNull(),
     updatedAtMs: integer('updated_at_ms').notNull(),
   },
-  (t) => [index('idx_gb_lb_board_rank').on(t.boardKey, t.bestScore, t.achievedAtMs, t.playerId)]
+  (t) => ({idx_gb_lb_board_rank: index('idx_gb_lb_board_rank').on(t.boardKey, t.bestScore, t.achievedAtMs, t.playerId)})
 );

@@ -16,7 +16,7 @@ export const gbBookingSlots = table(
     createdBy: text('created_by').notNull(),
     createdAtMs: integer('created_at_ms').notNull(),
   },
-  (t) => [index('idx_gb_booking_slots_resource_start').on(t.resourceKey, t.startsAtMs)]
+  (t) => ({idx_gb_booking_slots_resource_start: index('idx_gb_booking_slots_resource_start').on(t.resourceKey, t.startsAtMs)})
 );
 
 /**
@@ -34,8 +34,8 @@ export const gbBookingReservations = table(
     createdAtMs: integer('created_at_ms').notNull(),
     releasedAtMs: integer('released_at_ms'),
   },
-  (t) => [
-    index('idx_gb_booking_res_slot_status').on(t.slotKey, t.status),
-    index('idx_gb_booking_res_owner_status').on(t.ownerId, t.status),
-  ]
+  (t) => ({
+    idx_gb_booking_res_slot_status: index('idx_gb_booking_res_slot_status').on(t.slotKey, t.status),
+    idx_gb_booking_res_owner_status: index('idx_gb_booking_res_owner_status').on(t.ownerId, t.status),
+  })
 );

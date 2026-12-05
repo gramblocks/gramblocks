@@ -19,7 +19,7 @@ export const gbSupportTickets = table(
     openKey: text("open_key").unique(),
     createdAt: integer("created_at").notNull(),
   },
-  (t) => [uniqueIndex("idx_gb_support_thread").on(t.staffChatId, t.messageThreadId)],
+  (t) => ({idx_gb_support_thread: uniqueIndex("idx_gb_support_thread").on(t.staffChatId, t.messageThreadId)}),
 );
 
 /** Raw DDL for local node:sqlite tests and manual installs (no foreign keys). */
