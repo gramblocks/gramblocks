@@ -25,9 +25,13 @@
  *
  * Evidence: gramless/support documents a similar two-phase reservation/adoption
  * pattern on Telegram Serverless; this implementation is original.
+ *
+ * SQLite ticket ids are minted per claim. A cold isolate must not start again
+ * at `t1` and collide with rows already stored. Existing TEXT ids stay
+ * addressable; this store does not rewrite them.
  */
 
-import { checkAdminAccess } from "./admin-acl.js";
+import { checkAdminAccess, readBotApiError } from "./admin-acl.js";
 import { bold, escapeHtml, htmlMessage, joinHtml, mention } from "./html-format.js";
 
 /**
@@ -234,7 +238,6 @@ export function createMemorySupportStore() {
  */
 export function createSqliteSupportStore(db) {
   assertDb(db);
-  let seq = 1;
 
   /** @type {SupportStore} */
   const store = {
@@ -363,7 +366,7 @@ export function createSqliteSupportStore(db) {
       return deleted.rows[0] ? mapTicketRow(deleted.rows[0]) : null;
     },
     nextId() {
-      return `t${seq++}`;
+      return durableId("t");
     },
   };
   return store;
@@ -420,12 +423,13 @@ async function relayFollowUp(options) {
       message_thread_id: ticket.messageThreadId,
     });
   } catch (error) {
-    const err = /** @type {{ description?: string, message?: string }} */ (error || {});
+    const parsed = readBotApiError(error, "relay_failed");
     return {
       ok: false,
       ticket,
       created: false,
-      reason: err.description || err.message || "relay_failed",
+      reason: parsed.description,
+      ...(parsed.error_code === undefined ? {} : { error_code: parsed.error_code }),
     };
   }
   return { ok: true, ticket, created: false };
@@ -476,13 +480,28 @@ export async function openSupportTicket(options) {
   }
 
   const createdAt = Date.now();
-  const id = typeof store.nextId === "function" ? store.nextId() : `t${user.id}-${createdAt}`;
-  const { ticket: claimedTicket, claimed } = await store.claimOpen({
-    id,
-    userId: user.id,
-    staffChatId: staffId,
-    createdAt,
-  });
+  let claimedTicket;
+  let claimed = false;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const generated = typeof store.nextId === "function" ? store.nextId() : `t${user.id}-${createdAt}`;
+    const id = attempt === 0 ? generated : `${generated}-${attempt}`;
+    try {
+      const result = await store.claimOpen({
+        id,
+        userId: user.id,
+        staffChatId: staffId,
+        createdAt,
+      });
+      claimedTicket = result.ticket;
+      claimed = result.claimed;
+      break;
+    } catch (error) {
+      if (attempt === 3 || !isRowIdConflict(error, "gb_support_tickets")) throw error;
+    }
+  }
+  if (!claimedTicket) {
+    throw new Error("support claim failed");
+  }
 
   if (!claimed) {
     if (isRoutableThread(claimedTicket)) {
@@ -510,13 +529,11 @@ export async function openSupportTicket(options) {
         pendingThreadId: claimedTicket.messageThreadId,
       });
     }
-    const err = /** @type {{ error_code?: number, description?: string, message?: string }} */ (
-      error || {}
-    );
+    const parsed = readBotApiError(error, "create_topic_failed");
     return {
       ok: false,
-      reason: err.description || err.message || "create_topic_failed",
-      error_code: err.error_code,
+      reason: parsed.description,
+      error_code: parsed.error_code,
     };
   }
 
@@ -566,12 +583,13 @@ export async function openSupportTicket(options) {
       message_thread_id: threadId,
     });
   } catch (error) {
-    const err = /** @type {{ description?: string, message?: string }} */ (error || {});
+    const parsed = readBotApiError(error, "intro_failed");
     return {
       ok: false,
       ticket: adopted,
       created: true,
-      reason: err.description || err.message || "intro_failed",
+      reason: parsed.description,
+      ...(parsed.error_code === undefined ? {} : { error_code: parsed.error_code }),
     };
   }
 
@@ -607,8 +625,13 @@ export async function sendSupportTicketIntro(options) {
     });
     return { ok: true, ticket };
   } catch (error) {
-    const err = /** @type {{ description?: string, message?: string }} */ (error || {});
-    return { ok: false, ticket, reason: err.description || err.message || "intro_failed" };
+    const parsed = readBotApiError(error, "intro_failed");
+    return {
+      ok: false,
+      ticket,
+      reason: parsed.description,
+      ...(parsed.error_code === undefined ? {} : { error_code: parsed.error_code }),
+    };
   }
 }
 
@@ -764,8 +787,12 @@ export async function relayStaffToUser(options) {
     });
     return { ok: true };
   } catch (error) {
-    const err = /** @type {{ description?: string, message?: string }} */ (error || {});
-    return { ok: false, reason: err.description || err.message || "dm_failed" };
+    const parsed = readBotApiError(error, "dm_failed");
+    return {
+      ok: false,
+      reason: parsed.description,
+      ...(parsed.error_code === undefined ? {} : { error_code: parsed.error_code }),
+    };
   }
 }
 
@@ -835,12 +862,13 @@ export async function closeSupportTicket(options) {
       });
       return { ok: true, ticket: closed, topicClosed: true };
     } catch (error) {
-      const err = /** @type {{ description?: string, message?: string }} */ (error || {});
+      const parsed = readBotApiError(error, "close_topic_failed");
       return {
         ok: true,
         ticket: closed,
         topicClosed: false,
-        reason: err.description || err.message || "close_topic_failed",
+        reason: parsed.description,
+        ...(parsed.error_code === undefined ? {} : { error_code: parsed.error_code }),
       };
     }
   }
@@ -855,4 +883,28 @@ function assertDb(db) {
   if (!db || typeof db.run !== "function" || typeof db.get !== "function" || typeof db.all !== "function") {
     throw new Error("db with run/get/all is required");
   }
+}
+
+/** Same-isolate tie-break only. Cross-isolate uniqueness is time + entropy. */
+let idBurst = 0;
+
+/**
+ * Id that cannot collide with legacy `t1` rows after a cold start.
+ * @param {string} prefix
+ */
+function durableId(prefix) {
+  idBurst = (idBurst + 1) % 1296;
+  const time = Date.now().toString(36);
+  const entropy = Math.floor(Math.random() * 36 ** 6).toString(36).padStart(6, "0");
+  const burst = idBurst.toString(36).padStart(2, "0");
+  return `${prefix}${time}${entropy}${burst}`;
+}
+
+/**
+ * @param {unknown} error
+ * @param {string} table
+ */
+function isRowIdConflict(error, table) {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return new RegExp(`unique constraint failed: ${table}\\.id\\b`, "i").test(message);
 }

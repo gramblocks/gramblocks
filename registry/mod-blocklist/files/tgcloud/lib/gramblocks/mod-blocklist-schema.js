@@ -12,3 +12,14 @@ export const gbModBlocklist = table("gb_mod_blocklist", {
   patternJson: text("pattern_json").notNull(),
   createdAt: integer("created_at").notNull(),
 });
+
+/** Raw DDL for local node:sqlite tests and manual installs (no foreign keys). */
+export const MOD_BLOCKLIST_DDL = `
+CREATE TABLE IF NOT EXISTS gb_mod_blocklist (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  chat_id INTEGER NOT NULL,
+  pattern_id TEXT NOT NULL,
+  pattern_json TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+`;

@@ -6,10 +6,19 @@
  * are opt-in and require upstream actor/context validation.
  */
 
+import { readBotApiError } from "./admin-acl.js";
+
 /**
  * @typedef {{ id: string, type: 'literal', value: string }} LiteralPattern
  * @typedef {{ id: string, type: 'regex', source: string, flags?: string }} RegexPattern
  * @typedef {LiteralPattern | RegexPattern} BlocklistPattern
+ */
+
+/**
+ * @typedef {object} SdkDb
+ * @property {(query: string, params?: Record<string, unknown>) => Promise<{ rowsAffected: number, lastInsertRowid: number, rows: object[] }>} run
+ * @property {(query: string, params?: Record<string, unknown>) => Promise<object | null>} get
+ * @property {(query: string, params?: Record<string, unknown>) => Promise<object[]>} all
  */
 
 /**
@@ -38,6 +47,64 @@ export function createMemoryBlocklistStore() {
       const next = (byChat.get(chatId) || []).filter((p) => p.id !== id);
       byChat.set(chatId, next);
       return next;
+    },
+  };
+}
+
+/**
+ * Telegram Serverless-shaped SQLite adapter (db.run / db.get / db.all).
+ * Rows follow gb_mod_blocklist. A corrupt pattern_json row is skipped so it
+ * cannot match and cannot cause a delete; valid rows in the same chat still apply.
+ *
+ * @param {SdkDb} db
+ * @returns {BlocklistStore}
+ */
+export function createSqliteBlocklistStore(db) {
+  assertDb(db);
+
+  async function list(chatId) {
+    const rows = await db.all(
+      `SELECT pattern_json FROM gb_mod_blocklist
+       WHERE chat_id = :chat_id
+       ORDER BY id ASC`,
+      { ":chat_id": chatId },
+    );
+    /** @type {BlocklistPattern[]} */
+    const patterns = [];
+    for (const row of rows) {
+      try {
+        const parsed = JSON.parse(String(/** @type {{ pattern_json?: unknown }} */ (row).pattern_json));
+        patterns.push(normalizePattern(parsed));
+      } catch {
+        // Invalid stored pattern: skip (fail closed for that row only).
+      }
+    }
+    return patterns;
+  }
+
+  return {
+    list,
+    async add(chatId, pattern) {
+      const normalized = normalizePattern(pattern);
+      await db.run(
+        `INSERT INTO gb_mod_blocklist (chat_id, pattern_id, pattern_json, created_at)
+         VALUES (:chat_id, :pattern_id, :pattern_json, :created_at)`,
+        {
+          ":chat_id": chatId,
+          ":pattern_id": normalized.id,
+          ":pattern_json": JSON.stringify(normalized),
+          ":created_at": Date.now(),
+        },
+      );
+      return list(chatId);
+    },
+    async remove(chatId, id) {
+      await db.run(
+        `DELETE FROM gb_mod_blocklist
+         WHERE chat_id = :chat_id AND pattern_id = :pattern_id`,
+        { ":chat_id": chatId, ":pattern_id": id },
+      );
+      return list(chatId);
     },
   };
 }
@@ -207,12 +274,22 @@ export async function enforceBlocklist(options) {
     });
     return { violated: true, matched: evaluation.matched, deleted: true };
   } catch (error) {
-    const err = /** @type {{ description?: string, message?: string }} */ (error || {});
+    const parsed = readBotApiError(error, "delete_failed");
     return {
       violated: true,
       matched: evaluation.matched,
       deleted: false,
-      reason: err.description || err.message || "delete_failed",
+      reason: parsed.description,
+      ...(parsed.error_code === undefined ? {} : { error_code: parsed.error_code }),
     };
+  }
+}
+
+/**
+ * @param {SdkDb} db
+ */
+function assertDb(db) {
+  if (!db || typeof db.run !== "function" || typeof db.get !== "function" || typeof db.all !== "function") {
+    throw new Error("db with run/get/all is required");
   }
 }

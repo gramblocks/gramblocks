@@ -4,7 +4,13 @@
  * Classifies inbound messages and consults a per-chat lock set. Destructive
  * Bot API actions (deleteMessage) are opt-in via enforceOptions.allowDelete.
  * Admins should be checked upstream with admin-acl before mutating lock state.
+ *
+ * URL, invite, and command locks consult both visible text/caption and
+ * MessageEntity / caption entities. `text_link` hides the target URL from the
+ * text body; `bot_command` can sit past the first character.
  */
+
+import { readBotApiError } from "./admin-acl.js";
 
 /** Supported lock type identifiers (subset of common moderation locktypes). */
 export const LOCK_TYPES = Object.freeze([
@@ -38,6 +44,13 @@ const LOCK_TYPE_SET = new Set(LOCK_TYPES);
 export function isLockType(type) {
   return LOCK_TYPE_SET.has(type);
 }
+
+/**
+ * @typedef {object} SdkDb
+ * @property {(query: string, params?: Record<string, unknown>) => Promise<{ rowsAffected: number, lastInsertRowid: number, rows: object[] }>} run
+ * @property {(query: string, params?: Record<string, unknown>) => Promise<object | null>} get
+ * @property {(query: string, params?: Record<string, unknown>) => Promise<object[]>} all
+ */
 
 /**
  * In-memory / injectable lock store contract.
@@ -75,6 +88,152 @@ export function createMemoryLockStore() {
 }
 
 /**
+ * Telegram Serverless-shaped SQLite adapter (db.run / db.get / db.all).
+ * One row per chat; locks_json is a JSON array of lock type strings.
+ * Corrupt JSON throws so callers do not treat a broken config as "no locks"
+ * and then delete — or skip deletes — from a guessed empty set. Unknown
+ * type strings are ignored.
+ *
+ * @param {SdkDb} db
+ * @returns {LockStore}
+ */
+export function createSqliteLockStore(db) {
+  assertDb(db);
+
+  /**
+   * @param {unknown} raw
+   * @returns {Set<string>}
+   */
+  function parseLockSet(raw) {
+    let parsed;
+    try {
+      parsed = JSON.parse(String(raw));
+    } catch {
+      throw new Error("gb_mod_locks.locks_json is not valid JSON");
+    }
+    if (!Array.isArray(parsed)) {
+      throw new Error("gb_mod_locks.locks_json must be an array");
+    }
+    /** @type {Set<string>} */
+    const set = new Set();
+    for (const type of parsed) {
+      if (isLockType(type)) set.add(type);
+    }
+    return set;
+  }
+
+  /**
+   * @param {number} chatId
+   * @param {Set<string>} locks
+   */
+  async function writeLocks(chatId, locks) {
+    await db.run(
+      `INSERT INTO gb_mod_locks (chat_id, locks_json, updated_at)
+       VALUES (:chat_id, :locks_json, :updated_at)
+       ON CONFLICT(chat_id) DO UPDATE SET
+         locks_json = excluded.locks_json,
+         updated_at = excluded.updated_at`,
+      {
+        ":chat_id": chatId,
+        ":locks_json": JSON.stringify([...locks]),
+        ":updated_at": Date.now(),
+      },
+    );
+  }
+
+  async function getLocks(chatId) {
+    const row = await db.get(
+      `SELECT locks_json FROM gb_mod_locks WHERE chat_id = :chat_id`,
+      { ":chat_id": chatId },
+    );
+    if (!row) return new Set();
+    return parseLockSet(/** @type {{ locks_json?: unknown }} */ (row).locks_json);
+  }
+
+  return {
+    getLocks,
+    async addLocks(chatId, types) {
+      const current = await getLocks(chatId);
+      for (const type of types || []) {
+        if (isLockType(type)) current.add(type);
+      }
+      await writeLocks(chatId, current);
+      return current;
+    },
+    async removeLocks(chatId, types) {
+      const current = await getLocks(chatId);
+      for (const type of types || []) current.delete(type);
+      await writeLocks(chatId, current);
+      return current;
+    },
+  };
+}
+
+const URL_RE = /\bhttps?:\/\//i;
+const TME_RE = /\bt\.me\//i;
+const INVITE_RE = /(?:t\.me\/(?:joinchat\/|\+)|tg:\/\/join\?invite=)/i;
+const PLUS_INVITE_RE = /(?:^|\s)\+[A-Za-z0-9_-]{8,}/;
+
+/**
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+function hasUrl(value) {
+  return typeof value === "string" && (URL_RE.test(value) || TME_RE.test(value));
+}
+
+/**
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+function hasInvite(value) {
+  return typeof value === "string" && (INVITE_RE.test(value) || PLUS_INVITE_RE.test(value));
+}
+
+/**
+ * @param {Set<string>} hits
+ * @param {unknown} value
+ * @param {{ commands?: boolean }} [options]
+ */
+function notePlainText(hits, value, options = {}) {
+  if (typeof value !== "string" || value.length === 0) return;
+  if (options.commands && value.startsWith("/")) hits.add("command");
+  if (hasUrl(value)) hits.add("url");
+  if (hasInvite(value)) hits.add("invitelink");
+}
+
+/**
+ * Telegram entity offsets are UTF-16 code units, which matches String.slice.
+ * @param {unknown} source
+ * @param {{ offset?: unknown, length?: unknown }} entity
+ */
+function entityText(source, entity) {
+  if (typeof source !== "string") return "";
+  if (typeof entity?.offset !== "number" || typeof entity?.length !== "number") return "";
+  if (!Number.isInteger(entity.offset) || !Number.isInteger(entity.length)) return "";
+  if (entity.offset < 0 || entity.length <= 0) return "";
+  return source.slice(entity.offset, entity.offset + entity.length);
+}
+
+/**
+ * @param {Set<string>} hits
+ * @param {unknown} source
+ * @param {unknown} entities
+ */
+function noteEntities(hits, source, entities) {
+  if (!Array.isArray(entities)) return;
+  for (const entity of entities) {
+    if (!entity || typeof entity.type !== "string") continue;
+    if (entity.type === "bot_command") hits.add("command");
+    if (entity.type !== "url" && entity.type !== "text_link") continue;
+    hits.add("url");
+    const visible = entityText(source, entity);
+    const target = entity.type === "text_link" && typeof entity.url === "string" ? entity.url : visible;
+    if (hasInvite(target) || hasInvite(visible)) hits.add("invitelink");
+  }
+}
+
+/**
  * Detect locktypes present on a Message payload.
  * @param {object} message
  * @returns {string[]}
@@ -88,22 +247,11 @@ export function classifyMessageLocks(message) {
 
   if (typeof message.text === "string" && message.text.length > 0) {
     hits.add("text");
-    if (message.text.startsWith("/")) hits.add("command");
-    if (/\bhttps?:\/\//i.test(message.text) || /\bt\.me\//i.test(message.text)) {
-      hits.add("url");
-    }
-    if (/t\.me\/(?:joinchat\/|\+)/i.test(message.text) || /(?:^|\s)\+[A-Za-z0-9_-]{8,}/.test(message.text)) {
-      hits.add("invitelink");
-    }
+    notePlainText(hits, message.text, { commands: true });
   }
-  if (typeof message.caption === "string") {
-    if (/\bhttps?:\/\//i.test(message.caption) || /\bt\.me\//i.test(message.caption)) {
-      hits.add("url");
-    }
-    if (/t\.me\/(?:joinchat\/|\+)/i.test(message.caption)) {
-      hits.add("invitelink");
-    }
-  }
+  notePlainText(hits, message.caption, { commands: true });
+  noteEntities(hits, message.text, message.entities);
+  noteEntities(hits, message.caption, message.caption_entities);
 
   if (message.photo) hits.add("photo");
   if (message.video) hits.add("video");
@@ -224,12 +372,22 @@ export async function enforceLocks(options) {
     });
     return { violated: true, matched: evaluation.matched, deleted: true };
   } catch (error) {
-    const err = /** @type {{ description?: string, message?: string }} */ (error || {});
+    const parsed = readBotApiError(error, "delete_failed");
     return {
       violated: true,
       matched: evaluation.matched,
       deleted: false,
-      reason: err.description || err.message || "delete_failed",
+      reason: parsed.description,
+      ...(parsed.error_code === undefined ? {} : { error_code: parsed.error_code }),
     };
+  }
+}
+
+/**
+ * @param {SdkDb} db
+ */
+function assertDb(db) {
+  if (!db || typeof db.run !== "function" || typeof db.get !== "function" || typeof db.all !== "function") {
+    throw new Error("db with run/get/all is required");
   }
 }

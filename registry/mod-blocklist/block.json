@@ -7,7 +7,7 @@
   "dependencies": ["admin-acl"],
   "integration": [
     "Copy tgcloud/lib/gramblocks/mod-blocklist.js into the project.",
-    "Optionally copy mod-blocklist-schema.js and re-export gbModBlocklist from tgcloud/schema.js, then migrate.",
+    "Optionally copy mod-blocklist-schema.js and re-export gbModBlocklist from tgcloud/schema.js, then migrate. Wire createSqliteBlocklistStore(db) against that table (or createMemoryBlocklistStore in tests).",
     "Load patterns for the chat, then evaluateBlocklist / enforceBlocklist. Enable allowDelete only with actorValidated after upstream identity checks.",
     "Add or remove patterns only after admin-acl checkAdminAccess succeeds."
   ],

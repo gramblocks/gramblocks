@@ -14,9 +14,13 @@
  * Unavoidable partial failure: Bot API accepted sendMessage but markNotified
  * did not persist → a later explicit notifyReportStaff may duplicate the
  * external staff message. Prefer that rare duplicate over silent loss.
+ *
+ * SQLite ids are minted per insert. A cold isolate must not start again at
+ * `r1` and collide with rows already stored. Existing TEXT ids are left as
+ * they are; callers can still get() them.
  */
 
-import { checkAdminAccess } from "./admin-acl.js";
+import { checkAdminAccess, readBotApiError } from "./admin-acl.js";
 import { bold, code, escapeHtml, htmlMessage, joinHtml, mention } from "./html-format.js";
 import { encodeCallbackData } from "./callback-router.js";
 
@@ -174,7 +178,6 @@ export function createMemoryReportStore() {
  */
 export function createSqliteReportStore(db) {
   assertDb(db);
-  let seq = 1;
 
   /** @type {ReportStore} */
   const store = {
@@ -183,46 +186,19 @@ export function createSqliteReportStore(db) {
       return once.report;
     },
     async createOnce(report) {
-      const id = report.id || `r${seq++}`;
-      const eventId = report.eventId || null;
-      const inserted = await db.run(
-        `INSERT INTO gb_mod_reports (
-           id, event_id, chat_id, staff_chat_id, reporter_id, target_user_id,
-           target_message_id, reason, status, notified, created_at
-         ) VALUES (
-           :id, :event_id, :chat_id, :staff_chat_id, :reporter_id, :target_user_id,
-           :target_message_id, :reason, :status, :notified, :created_at
-         )
-         ON CONFLICT(event_id) DO NOTHING
-         RETURNING *`,
-        {
-          ":id": id,
-          ":event_id": eventId,
-          ":chat_id": report.chatId,
-          ":staff_chat_id": report.staffChatId,
-          ":reporter_id": report.reporterId,
-          ":target_user_id": report.targetUserId ?? null,
-          ":target_message_id": report.targetMessageId ?? null,
-          ":reason": report.reason,
-          ":status": report.status || "open",
-          ":notified": report.notified === true ? 1 : 0,
-          ":created_at": report.createdAt || Date.now(),
-        },
-      );
-      if (inserted.rows.length === 1) {
-        return { report: mapReportRow(inserted.rows[0]), created: true };
+      const explicitId = typeof report.id === "string" && report.id.length > 0 ? report.id : null;
+      const attempts = explicitId ? 1 : 4;
+      let lastError;
+      for (let attempt = 0; attempt < attempts; attempt++) {
+        const id = explicitId || durableId("r");
+        try {
+          return await insertReportOnce(db, report, id);
+        } catch (error) {
+          lastError = error;
+          if (explicitId || !isRowIdConflict(error, "gb_mod_reports")) throw error;
+        }
       }
-      if (!eventId) {
-        throw new Error("mod-report insert failed without event_id conflict");
-      }
-      const existing = await db.get(
-        `SELECT * FROM gb_mod_reports WHERE event_id = :event_id`,
-        { ":event_id": eventId },
-      );
-      if (!existing) {
-        throw new Error("mod-report missing after event_id conflict");
-      }
-      return { report: mapReportRow(existing), created: false };
+      throw lastError;
     },
     async get(id) {
       const row = await db.get(`SELECT * FROM gb_mod_reports WHERE id = :id`, {
@@ -411,12 +387,13 @@ export async function submitReport(options) {
   try {
     await apiInjected("sendMessage", staffNotifyPayload(report, staffId));
   } catch (error) {
-    const err = /** @type {{ description?: string, message?: string }} */ (error || {});
+    const parsed = readBotApiError(error, "notify_failed");
     return {
       ok: false,
       report,
       created: true,
-      reason: err.description || err.message || "notify_failed",
+      reason: parsed.description,
+      ...(parsed.error_code === undefined ? {} : { error_code: parsed.error_code }),
     };
   }
 
@@ -454,11 +431,12 @@ export async function notifyReportStaff(options) {
   try {
     await apiInjected("sendMessage", staffNotifyPayload(report, report.staffChatId));
   } catch (error) {
-    const err = /** @type {{ description?: string, message?: string }} */ (error || {});
+    const parsed = readBotApiError(error, "notify_failed");
     return {
       ok: false,
       report,
-      reason: err.description || err.message || "notify_failed",
+      reason: parsed.description,
+      ...(parsed.error_code === undefined ? {} : { error_code: parsed.error_code }),
     };
   }
 
@@ -541,4 +519,76 @@ function assertDb(db) {
   if (!db || typeof db.run !== "function" || typeof db.get !== "function" || typeof db.all !== "function") {
     throw new Error("db with run/get/all is required");
   }
+}
+
+/** Same-isolate tie-break only. Cross-isolate uniqueness is time + entropy. */
+let idBurst = 0;
+
+/**
+ * Id that cannot collide with legacy `r1` / `t1` rows after a cold start.
+ * Fits under Telegram's 64-byte callback_data budget (`gb:rpt:c|<id>`).
+ * @param {string} prefix
+ */
+function durableId(prefix) {
+  idBurst = (idBurst + 1) % 1296;
+  const time = Date.now().toString(36);
+  const entropy = Math.floor(Math.random() * 36 ** 6).toString(36).padStart(6, "0");
+  const burst = idBurst.toString(36).padStart(2, "0");
+  return `${prefix}${time}${entropy}${burst}`;
+}
+
+/**
+ * @param {unknown} error
+ * @param {string} table
+ */
+function isRowIdConflict(error, table) {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return new RegExp(`unique constraint failed: ${table}\\.id\\b`, "i").test(message);
+}
+
+/**
+ * @param {SdkDb} db
+ * @param {object} report
+ * @param {string} id
+ */
+async function insertReportOnce(db, report, id) {
+  const eventId = report.eventId || null;
+  const inserted = await db.run(
+    `INSERT INTO gb_mod_reports (
+       id, event_id, chat_id, staff_chat_id, reporter_id, target_user_id,
+       target_message_id, reason, status, notified, created_at
+     ) VALUES (
+       :id, :event_id, :chat_id, :staff_chat_id, :reporter_id, :target_user_id,
+       :target_message_id, :reason, :status, :notified, :created_at
+     )
+     ON CONFLICT(event_id) DO NOTHING
+     RETURNING *`,
+    {
+      ":id": id,
+      ":event_id": eventId,
+      ":chat_id": report.chatId,
+      ":staff_chat_id": report.staffChatId,
+      ":reporter_id": report.reporterId,
+      ":target_user_id": report.targetUserId ?? null,
+      ":target_message_id": report.targetMessageId ?? null,
+      ":reason": report.reason,
+      ":status": report.status || "open",
+      ":notified": report.notified === true ? 1 : 0,
+      ":created_at": report.createdAt || Date.now(),
+    },
+  );
+  if (inserted.rows.length === 1) {
+    return { report: mapReportRow(inserted.rows[0]), created: true };
+  }
+  if (!eventId) {
+    throw new Error("mod-report insert failed without event_id conflict");
+  }
+  const existing = await db.get(
+    `SELECT * FROM gb_mod_reports WHERE event_id = :event_id`,
+    { ":event_id": eventId },
+  );
+  if (!existing) {
+    throw new Error("mod-report missing after event_id conflict");
+  }
+  return { report: mapReportRow(existing), created: false };
 }

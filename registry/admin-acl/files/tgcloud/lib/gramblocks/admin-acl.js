@@ -15,24 +15,40 @@
 const ADMIN_STATUSES = new Set(["creator", "administrator"]);
 
 /**
+ * Telegram Serverless throws `BotApiError` with numeric `.code` and
+ * `.description`. Older call sites and tests throw plain errors that only set
+ * Bot API `error_code`. Prefer `.code` when it is a finite number; ignore
+ * non-numeric `.code` (Node syscall codes) and fall back to `error_code`.
+ *
+ * @param {unknown} error
+ * @param {string} [fallback]
+ * @returns {{ error_code?: number, description: string }}
+ */
+export function readBotApiError(error, fallback = "api_failed") {
+  if (!error || typeof error !== "object") {
+    const text = typeof error === "string" && error.length > 0 ? error : fallback;
+    return { description: text };
+  }
+  const err = /** @type {{ code?: unknown, error_code?: unknown, description?: unknown, message?: unknown }} */ (
+    error
+  );
+  const sdkCode = typeof err.code === "number" && Number.isFinite(err.code) ? err.code : undefined;
+  const legacyCode =
+    typeof err.error_code === "number" && Number.isFinite(err.error_code) ? err.error_code : undefined;
+  const errorCode = sdkCode ?? legacyCode;
+  const description =
+    (typeof err.description === "string" && err.description) ||
+    (typeof err.message === "string" && err.message) ||
+    fallback;
+  return errorCode === undefined ? { description } : { error_code: errorCode, description };
+}
+
+/**
  * @param {unknown} error
  * @returns {{ ok: false, error_code?: number, description: string }}
  */
 function normalizeApiError(error) {
-  if (error && typeof error === "object") {
-    const err = /** @type {{ error_code?: number, description?: string, message?: string }} */ (
-      error
-    );
-    return {
-      ok: false,
-      error_code: typeof err.error_code === "number" ? err.error_code : undefined,
-      description:
-        err.description ||
-        err.message ||
-        "getChatMember failed",
-    };
-  }
-  return { ok: false, description: String(error || "getChatMember failed") };
+  return { ok: false, ...readBotApiError(error, "getChatMember failed") };
 }
 
 /**

@@ -6,7 +6,7 @@
  * getChatMember on the channel (typically as an administrator).
  */
 
-import { isPresentMember } from "./admin-acl.js";
+import { isPresentMember, readBotApiError } from "./admin-acl.js";
 
 /**
  * @typedef {object} ChannelJoinResult
@@ -68,15 +68,12 @@ export async function checkRequiredChannelJoins(options) {
         reason: joined ? undefined : "not_joined",
       });
     } catch (error) {
-      const err = /** @type {{ error_code?: number, description?: string, message?: string }} */ (
-        error || {}
-      );
+      const parsed = readBotApiError(error, "getChatMember failed");
       channels.push({
         channelId,
         joined: false,
         reason: "api_error",
-        error_code: err.error_code,
-        description: err.description || err.message || "getChatMember failed",
+        ...parsed,
       });
     }
   }
