@@ -6,11 +6,11 @@
   "version": "0.1.0",
   "dependencies": ["stars-settlement-ledger"],
   "integration": [
-    "Schema wiring: re-export `export { gbStarsCreditAccounts, gbStarsCreditEntries } from './lib/gramblocks/stars_usage_schema.js';` in `tgcloud/schema.js` and run `npx tgcloud migrate`.",
+    "Schema wiring: re-export `export { gbStarsCreditEntries } from './lib/gramblocks/stars_usage_schema.js';` in `tgcloud/schema.js` and run `npx tgcloud migrate`.",
     "Settlement top-up wiring: inside `handleSuccessfulPayment`'s `onSettle`, call `await creditUsageFromSettlement({ telegramUserId: ctx.telegramUserId, sourceChargeId: ctx.telegramPaymentChargeId, units: item.units });`.",
-    "Metered consumption wiring: call `await consumeUsageUnits({ telegramUserId, units: cost, requestId })` before serving metered AI/compute/API work; enforces `balance_units >= units` in a single atomic SQLite `UPDATE`.",
-    "Delayed & duplicate payment handling: `creditUsageFromSettlement` requires a valid non-refunded `settlement:<sourceChargeId>` entry in `gb_stars_ledger` and uses a `pending`/`applied` entry state so replays repair partial write failures without double-crediting.",
-    "Support & reconciliation boundary: wire `reverseUsageForRefund` into `stars-refunds`'s `onRevoke`. Remaining balance is clawed back to zero and any already-consumed credits are returned as `unrecoveredUnits` for support review."
+    "Metered consumption wiring: call `await consumeUsageUnits({ telegramUserId, units: cost, requestId })` before serving metered AI/compute/API work; atomically appends a canonical `'applied'` or `'rejected'` snapshot row via `INSERT ... SELECT ... ON CONFLICT DO NOTHING RETURNING` so duplicate/rejected replays are idempotent and never overspend.",
+    "Delayed & duplicate payment handling: `creditUsageFromSettlement` atomically validates a settled, non-refunded `settlement:<sourceChargeId>` row and settled `gb_stars_orders` row inside its single append-only `INSERT ... SELECT`, preventing double-credits across races or crashes.",
+    "Support & reconciliation boundary: wire `reverseUsageForRefund` into `stars-refunds`'s `onRevoke`. Validates the applied top-up and scoped `refund:<sourceChargeId>` in `gb_stars_ledger` inside one atomic append-only write, clamping balance at zero and recording exact `unrecoveredUnits`."
   ],
   "sources": [
     "https://core.telegram.org/bots/payments-stars",
