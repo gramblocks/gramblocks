@@ -1,0 +1,20 @@
+{
+  "id": "join-captcha",
+  "name": "Join captcha",
+  "description": "One join challenge per member with a single bound answer button; admission requires a successful restrictChatMember call.",
+  "category": "community",
+  "version": "0.1.0",
+  "dependencies": ["admin-acl", "callback-router"],
+  "integration": [
+    "Copy tgcloud/lib/gramblocks/admin-acl.js, callback-router.js, join-captcha.js and join-captcha-schema.js into the project.",
+    "Before gated group features run createJoinChallenge({ store, chatId, userId, eventId }) and send joinCaptchaPrompt with the encoded button to the joiner.",
+    "In handlers/callback_query.js create the captcha router with createJoinCaptcha({ apiInjected, store, botUserId }) and register it for the join route; the router refuses buttons from other users.",
+    "Admit the joiner only when the captcha answer resolves ok with admitted true; on restrictChatMember failure never treat the user as admitted."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#restrictChatMember",
+    "https://core.telegram.org/bots/api#callbackquery",
+    "https://core.telegram.org/bots/api#chatmember"
+  ],
+  "verification": ["local", "emulation"]
+}

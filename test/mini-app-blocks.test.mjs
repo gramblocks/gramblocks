@@ -1,10 +1,21 @@
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
+import { cp, mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import { after, describe, it } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const reg = (...parts) => path.join(ROOT, "registry", ...parts);
+
+const assembledRoot = await mkdtemp(path.join(os.tmpdir(), "gramblocks-mini-app-test-"));
+after(async () => {
+  await rm(assembledRoot, { recursive: true, force: true });
+});
+for (const blockId of ["mini-app-start-param", "mini-app-launch-context", "mini-app-authz"]) {
+  await cp(reg(blockId, "files"), assembledRoot, { recursive: true });
+}
+const installed = (...parts) => pathToFileURL(path.join(assembledRoot, ...parts)).href;
 
 const { callEndpoint, RpcCallError, isPlainObject } = await import(
   reg("mini-app-rpc", "files", "gramblocks-web", "mini-app-rpc.js")
@@ -52,6 +63,19 @@ const { parseStartParam, parseStartParamFromCtx } = await import(
     "gramblocks",
     "mini-app-start-param.js",
   )
+);
+const {
+  formatRoomLabel,
+  parseLaunchContext,
+  readLaunchContext,
+  labelRoomFromLaunch,
+  requireAuthenticatedLaunch,
+  resolveDirectLinkRoom,
+} = await import(
+  installed("tgcloud", "lib", "gramblocks", "mini-app-launch-context.js")
+);
+const { resolveClientLaunchContext } = await import(
+  installed("gramblocks-web", "mini-app-launch-context.js")
 );
 const { createStorageQueue } = await import(
   reg(
@@ -484,6 +508,234 @@ describe("mini-app-start-param", () => {
       initData: { start_param: "c_fall", user: { id: 1 } },
     });
     assert.equal(fromCtx.kind, "campaign");
+  });
+});
+
+describe("mini-app-launch-context", () => {
+  it("leaves user and launch source unknown on empty initData and fails mini-app-authz", () => {
+    for (const ctx of [{}, { initData: undefined }, { initData: null }, { initData: "" }, { initData: {} }, { initData: [] }]) {
+      const launch = readLaunchContext(ctx);
+      assert.equal(launch.empty, true);
+      assert.equal(launch.launchSource, "unknown");
+      assert.equal(launch.user, null);
+      assert.equal(launch.userId, null);
+      assert.equal(launch.authenticated, false);
+      assert.equal(launch.canAuthorize, false);
+      assert.equal(launch.chatInstance, null);
+      assert.equal(launch.roomLabel, null);
+      assert.equal(launch.grantsMembership, false);
+      assert.equal(launch.startParam.ok, false);
+
+      const room = labelRoomFromLaunch(ctx);
+      assert.equal(room.labeled, false);
+      assert.equal(room.roomLabel, null);
+      assert.equal(room.grantsMembership, false);
+      assert.equal(room.membershipVerified, false);
+      assert.equal(room.actorId, null);
+      assert.equal(room.authenticated, false);
+
+      assert.equal(readInitUser(ctx), null);
+      assert.throws(
+        () => requireInitUser(ctx, FakeEndpointError),
+        (err) => err instanceof FakeEndpointError && err.parameters.code === "MISSING_INIT_USER",
+      );
+      assert.throws(
+        () => requireAuthenticatedLaunch(ctx, FakeEndpointError),
+        (err) => err instanceof FakeEndpointError && err.parameters.code === "MISSING_INIT_USER",
+      );
+    }
+
+    const startParamOnly = { initData: { start_param: "ref_alice" } };
+    const parsed = readLaunchContext(startParamOnly);
+    assert.equal(parsed.launchSource, "unknown");
+    assert.equal(parsed.user, null);
+    assert.equal(parsed.authenticated, false);
+    assert.equal(parsed.startParam.ok, true);
+    assert.equal(parsed.startParam.kind, "ref");
+    assert.equal(parsed.startParam.payload, "alice");
+    assert.equal(readInitUser(startParamOnly), null);
+    assert.throws(
+      () => requireInitUser(startParamOnly, FakeEndpointError),
+      (err) => err instanceof FakeEndpointError && err.parameters.code === "MISSING_INIT_USER",
+    );
+  });
+
+  it("uses chat_instance to label a direct-link room without granting membership or bypassing authz", () => {
+    const chatInstanceOnlyCtx = {
+      initData: {
+        chat_instance: "-7382910481923",
+        chat_type: "supergroup",
+        start_param: "inv_room7",
+      },
+    };
+    const withoutUser = readLaunchContext(chatInstanceOnlyCtx);
+    assert.equal(withoutUser.empty, false);
+    assert.equal(withoutUser.launchSource, "direct_link");
+    assert.equal(withoutUser.chatInstance, "-7382910481923");
+    assert.equal(withoutUser.chatType, "supergroup");
+    assert.equal(withoutUser.roomLabel, "chat_instance:-7382910481923");
+    assert.equal(withoutUser.grantsMembership, false);
+    assert.equal(withoutUser.user, null);
+    assert.equal(withoutUser.authenticated, false);
+    assert.equal(withoutUser.canAuthorize, false);
+    assert.equal(withoutUser.startParam.ok, true);
+    assert.equal(withoutUser.startParam.kind, "invite");
+    assert.equal(withoutUser.startParam.payload, "room7");
+
+    assert.equal(readInitUser(chatInstanceOnlyCtx), null);
+    assert.throws(
+      () => requireInitUser(chatInstanceOnlyCtx, FakeEndpointError),
+      (err) => err instanceof FakeEndpointError && err.parameters.code === "MISSING_INIT_USER",
+    );
+    assert.throws(
+      () => resolveDirectLinkRoom(chatInstanceOnlyCtx, FakeEndpointError),
+      (err) => err instanceof FakeEndpointError && err.parameters.code === "MISSING_INIT_USER",
+    );
+
+    const directLinkWithUserCtx = {
+      initData: {
+        user: { id: 42, first_name: "Ada", username: "ada" },
+        chat_instance: "-7382910481923",
+        chat_type: "group",
+        start_param: "room__42",
+        auth_date: 1700000000,
+      },
+    };
+    const withUser = readLaunchContext(directLinkWithUserCtx);
+    assert.equal(withUser.empty, false);
+    assert.equal(withUser.launchSource, "direct_link");
+    assert.equal(withUser.userId, 42);
+    assert.equal(withUser.authenticated, true);
+    assert.equal(withUser.canAuthorize, true);
+    assert.equal(withUser.roomLabel, "chat_instance:-7382910481923");
+    assert.equal(withUser.grantsMembership, false);
+    assert.equal(withUser.startParam.kind, "room");
+    assert.equal(withUser.startParam.payload, "42");
+
+    const authUser = requireInitUser(directLinkWithUserCtx, FakeEndpointError);
+    assert.equal(authUser.id, 42);
+
+    const roomFromCtx = labelRoomFromLaunch(directLinkWithUserCtx);
+    const roomFromLaunch = labelRoomFromLaunch(withUser);
+    assert.deepEqual(roomFromCtx, roomFromLaunch);
+    assert.deepEqual(roomFromCtx, {
+      labeled: true,
+      roomLabel: "chat_instance:-7382910481923",
+      chatInstance: "-7382910481923",
+      chatType: "group",
+      grantsMembership: false,
+      membershipVerified: false,
+      actorId: 42,
+      authenticated: true,
+    });
+
+    const directRoom = resolveDirectLinkRoom(directLinkWithUserCtx, FakeEndpointError);
+    assert.equal(directRoom.roomLabel, "chat_instance:-7382910481923");
+    assert.equal(directRoom.actorId, 42);
+    assert.equal(directRoom.grantsMembership, false);
+    assert.equal(directRoom.membershipVerified, false);
+  });
+
+  it("classifies menu, inline-button, and attachment-menu launches and rejects bad tokens", () => {
+    const menuCtx = { initData: { user: { id: 7 }, auth_date: 1700000000 } };
+    const menuLaunch = readLaunchContext(menuCtx);
+    assert.equal(menuLaunch.launchSource, "menu_button");
+    assert.equal(menuLaunch.authenticated, true);
+    assert.equal(menuLaunch.roomLabel, null);
+    assert.equal(menuLaunch.grantsMembership, false);
+    assert.throws(
+      () => resolveDirectLinkRoom(menuCtx, FakeEndpointError),
+      (err) => err instanceof FakeEndpointError && err.parameters.code === "MISSING_CHAT_INSTANCE",
+    );
+
+    const inlineButtonLaunch = parseLaunchContext({
+      user: { id: 8 },
+      query_id: "AAHdF6IQAAAAAN0XohDhrOrc",
+      auth_date: 1700000000,
+    });
+    assert.equal(inlineButtonLaunch.launchSource, "inline_button");
+    assert.equal(inlineButtonLaunch.queryId, "AAHdF6IQAAAAAN0XohDhrOrc");
+    assert.equal(inlineButtonLaunch.roomLabel, null);
+
+    const attachLaunch = parseLaunchContext({
+      user: { id: 9 },
+      chat: { id: -100123456, type: "supergroup", title: "Builders" },
+    });
+    assert.equal(attachLaunch.launchSource, "attachment_menu");
+    assert.equal(attachLaunch.chat.id, -100123456);
+    assert.equal(attachLaunch.roomLabel, null);
+    assert.equal(attachLaunch.grantsMembership, false);
+
+    assert.equal(formatRoomLabel("bad space"), null);
+    assert.equal(formatRoomLabel("bad\nline"), null);
+    assert.equal(formatRoomLabel(""), null);
+    const badTokenCtx = {
+      initData: JSON.parse('{"user":{"id":0},"chat_instance":"bad value","chat_type":"invalid","__proto__":{"polluted":true}}'),
+    };
+    const badParsed = readLaunchContext(badTokenCtx);
+    assert.equal(badParsed.user, null);
+    assert.equal(badParsed.authenticated, false);
+    assert.equal(badParsed.chatInstance, null);
+    assert.equal(badParsed.chatType, null);
+    assert.equal(badParsed.roomLabel, null);
+    assert.equal(badParsed.launchSource, "unknown");
+    assert.equal(readInitUser(badTokenCtx), null);
+  });
+
+  it("resolves client launch context for empty keyboard/inline opens and direct links", () => {
+    const keyboardOpen = resolveClientLaunchContext({
+      webApp: { initData: "", initDataUnsafe: {} },
+      search: "?tgWebAppStartParam=ref_alice",
+    });
+    assert.equal(keyboardOpen.empty, true);
+    assert.equal(keyboardOpen.hasInitData, false);
+    assert.equal(keyboardOpen.launchSource, "unknown");
+    assert.equal(keyboardOpen.user, null);
+    assert.equal(keyboardOpen.userId, null);
+    assert.equal(keyboardOpen.canAuthorizeServer, false);
+    assert.equal(keyboardOpen.advisoryOnly, true);
+    assert.equal(keyboardOpen.roomLabel, null);
+    assert.equal(keyboardOpen.grantsMembership, false);
+    assert.equal(keyboardOpen.startAttribution.valid, true);
+    assert.equal(keyboardOpen.startAttribution.kind, "ref");
+    assert.equal(keyboardOpen.startAttribution.source, "query");
+
+    const spoofedEmptyInit = resolveClientLaunchContext({
+      webApp: {
+        initData: "",
+        initDataUnsafe: { user: { id: 99 }, chat_instance: "fake-room" },
+      },
+    });
+    assert.equal(spoofedEmptyInit.empty, true);
+    assert.equal(spoofedEmptyInit.launchSource, "unknown");
+    assert.equal(spoofedEmptyInit.user, null);
+    assert.equal(spoofedEmptyInit.roomLabel, null);
+    assert.equal(spoofedEmptyInit.canAuthorizeServer, false);
+
+    const directLinkRaw = new URLSearchParams({
+      user: JSON.stringify({ id: 55, first_name: "Sam" }),
+      chat_instance: "88442211",
+      chat_type: "group",
+      start_param: "camp_launch",
+      auth_date: "1700000000",
+      hash: "deadbeef",
+    }).toString();
+
+    const directOpen = resolveClientLaunchContext({
+      webApp: { initData: directLinkRaw },
+    });
+    assert.equal(directOpen.empty, false);
+    assert.equal(directOpen.hasInitData, true);
+    assert.equal(directOpen.launchSource, "direct_link");
+    assert.equal(directOpen.userId, 55);
+    assert.equal(directOpen.chatInstance, "88442211");
+    assert.equal(directOpen.chatType, "group");
+    assert.equal(directOpen.roomLabel, "chat_instance:88442211");
+    assert.equal(directOpen.grantsMembership, false);
+    assert.equal(directOpen.advisoryOnly, true);
+    assert.equal(directOpen.canAuthorizeServer, true);
+    assert.equal(directOpen.startAttribution.kind, "campaign");
+    assert.equal(directOpen.startAttribution.payload, "launch");
   });
 });
 

@@ -1,0 +1,25 @@
+{
+  "id": "mini-app-launch-context",
+  "name": "Mini App launch context",
+  "description": "Parses Telegram Mini App launch modes, empty initData, start_param payloads, and direct-link chat_instance room labels without granting membership or authorization.",
+  "category": "mini-app",
+  "version": "0.1.0",
+  "dependencies": [
+    "mini-app-start-param"
+  ],
+  "integration": [
+    "Copy tgcloud/lib/gramblocks/mini-app-launch-context.js and gramblocks-web/mini-app-launch-context.js into your project alongside mini-app-start-param.",
+    "In endpoints: import { readLaunchContext, labelRoomFromLaunch, requireAuthenticatedLaunch } from '../lib/gramblocks/mini-app-launch-context.js'; inspect readLaunchContext(ctx) for launchSource, user, startParam, and roomLabel. Empty initData yields launchSource: 'unknown', user: null, and authenticated: false.",
+    "Pair with mini-app-authz (requireInitUser(ctx, EndpointError)) or requireAuthenticatedLaunch(ctx, EndpointError) before authorized writes; chat_instance only produces roomLabel and never grants membership (grantsMembership: false).",
+    "In the Mini App browser shell: import { resolveClientLaunchContext } from './mini-app-launch-context.js'; call resolveClientLaunchContext({ webApp: Telegram.WebApp, search: location.search }) to detect empty keyboard/inline launches without treating initDataUnsafe as server authority."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/webapps",
+    "https://core.telegram.org/bots/webapps#webappinitdata",
+    "https://core.telegram.org/bots/webapps#direct-link-mini-apps",
+    "https://core.telegram.org/bots/serverless#endpoints"
+  ],
+  "verification": [
+    "local"
+  ]
+}

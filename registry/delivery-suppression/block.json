@@ -1,0 +1,21 @@
+{
+  "id": "delivery-suppression",
+  "name": "Delivery suppression",
+  "description": "Stores terminal blocked, deactivated, and chat-not-found results so a later outbox send is skipped. A 429 stays a retry.",
+  "category": "operations",
+  "version": "0.1.0",
+  "dependencies": ["bot-api-retry"],
+  "integration": [
+    "Install bot-api-retry first. Copy tgcloud/lib/gramblocks/delivery-suppression.js and delivery-suppression-schema.js; re-export gbDeliverySuppression from tgcloud/schema.js and migrate.",
+    "After a Bot API send fails: const outcome = await recordSendFailure({ db, chatId, error, method: 'sendMessage', params }); blocked, deactivated, and chat-not-found write a gb_delivery_suppression row and do not record a retry. A 429 (or other retryable class) does not write that row; pass method/params so recordSendFailure calls recordBotApiRetry.",
+    "Before enqueue: const gate = await enqueueUnlessSuppressed({ db, chatId, enqueue: () => enqueueOutbox({ db, topic: 'notify', payload: { chatId, text } }) }); if (gate.skipped) do not send. For a row already in the outbox: const decision = await shouldSendToChat({ db, chatId }); if (decision.skip) complete or drop the job without calling the Bot API.",
+    "After chat-membership-lifecycle persists my_chat_member: await syncSuppressionFromMembership({ db, chatId: chat.id, chatType: chat.type, status: newChatMember.status, occurredAt }). Private kicked stores reason 'blocked'. A later private member status clears only blocked rows for that chat."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/faq",
+    "https://core.telegram.org/bots/faq#broadcasting-to-users",
+    "https://core.telegram.org/bots/api#making-requests",
+    "https://core.telegram.org/bots/api#responseparameters"
+  ],
+  "verification": ["local", "emulation"]
+}

@@ -1,0 +1,21 @@
+{
+  "id": "join-request-queue",
+  "name": "Join request queue",
+  "description": "Durable chat_join_request intake: one pending row per user and chat, one moderator decision wins, and an approve or decline API failure stays outcome_unknown.",
+  "category": "community",
+  "version": "0.1.0",
+  "dependencies": ["admin-acl", "callback-router", "idempotency-lease"],
+  "integration": [
+    "Install admin-acl, callback-router, and idempotency-lease first. Re-export gbIdempotency and gbJoinRequests from tgcloud/schema.js and migrate (or apply JOIN_REQUEST_QUEUE_DDL).",
+    "Copy tgcloud/lib/gramblocks/join-request-queue.js. On chat_join_request call recordJoinRequest({ db, request, owner, leaseMs: 30_000 }) with a fresh owner per invocation. A duplicate for the same chat and user, while that row is pending, deciding, or outcome_unknown, returns the existing row with created false. Send joinRequestKeyboard(result.request.id) to staff only when created is true.",
+    "Register callback route 'jrq' with registerJoinRequestRoute(router, { db, apiInjected: (method, params) => api[method](params), staffChatId }). The handler calls checkAdminAccess for can_invite_users on the stored chat id. Payload is encodeJoinDecision(requestId, 'approve' | 'decline').",
+    "decideJoinRequest claims idempotency scope join_request_decision. Only the lease winner calls approveChatJoinRequest or declineChatJoinRequest. A second decision does not call the Bot API. If the call throws or does not return true, the row and the lease stay outcome_unknown.",
+    "Do not retry an outcome_unknown row. After that attempt has stopped, an admin may call reconcileJoinOutcome({ db, apiInjected, requestId, actorId, resolution: 'approved' | 'declined' | 'not_applied' }). Pass confirmStuckClaim only for a dead deciding row. Reconciliation never calls approve or decline. not_applied clears the decision lease so a later decideJoinRequest may call the Bot API."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#chatjoinrequest",
+    "https://core.telegram.org/bots/api#approvechatjoinrequest",
+    "https://core.telegram.org/bots/api#declinechatjoinrequest"
+  ],
+  "verification": ["local", "emulation"]
+}

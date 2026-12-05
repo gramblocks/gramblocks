@@ -1,0 +1,19 @@
+{
+  "id": "command-catalog",
+  "name": "Command catalog",
+  "description": "Idempotent setMyCommands (and optional menu-button) sync with Bot API limits. Rejects more than 100 commands, short command names, and bad descriptions. Does not call setMySettings.",
+  "category": "bot",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Copy tgcloud/lib/gramblocks/command-catalog.js and command-catalog-schema.js; re-export gbCommandCatalog from tgcloud/schema.js and migrate.",
+    "On deploy or operator CLI: import { syncCommandCatalog } from './lib/gramblocks/command-catalog.js' and call syncCommandCatalog({ db, apiInjected, commands }) where apiInjected is (method, params) => api[method](params).",
+    "Pass scope and languageCode to maintain per-scope catalogs. Pass menuButton to also sync setChatMenuButton. Repeat calls with the same payload skip the Bot API. Never pass bot settings here — setMySettings belongs to a different block."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#setmycommands",
+    "https://core.telegram.org/bots/api#botcommand",
+    "https://core.telegram.org/bots/api#setchatmenubutton"
+  ],
+  "verification": ["local"]
+}

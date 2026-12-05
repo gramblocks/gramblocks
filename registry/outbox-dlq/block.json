@@ -1,0 +1,18 @@
+{
+  "id": "outbox-dlq",
+  "name": "Outbox dead-letter queue",
+  "description": "Quarantines outbox rows that pass their retry cap into a dead-letter queue with explicit operator requeue.",
+  "category": "operations",
+  "version": "0.1.0",
+  "dependencies": ["outbox-lease"],
+  "integration": [
+    "Copy tgcloud/lib/gramblocks/outbox-dlq.js and outbox-dlq-schema.js alongside outbox-lease; re-export gbOutboxDlq from tgcloud/schema.js and migrate.",
+    "Claim with retry-cap enforcement: const job = await claimOutboxWithDlq({ db, owner: workerId, leaseMs: 15_000, maxAttempts: 3, topic: 'notify' });",
+    "On failure, pass the lease fence: await failOrQuarantineOutbox({ db, id: job.id, owner: workerId, fence: job.fence, maxAttempts: 3, error, availableAt: Date.now() + 5_000 }); rows past the cap move to gb_outbox_dlq.",
+    "Inspect and explicitly requeue dead-lettered rows: const dead = await listOutboxDlq({ db, topic: 'notify' }); await requeueOutboxDlq({ db, id: dead[0].id, operatorId: 'ops-1' });"
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/serverless"
+  ],
+  "verification": ["local"]
+}

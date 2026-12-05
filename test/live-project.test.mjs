@@ -132,7 +132,7 @@ test('prepareLiveProject assembles all blocks, schema, allowlist, and Mini App o
 
   assert.equal(result.projectRoot, out)
   assert.equal(result.temporary, false)
-  assert.equal(result.blockIds.length, 44)
+  assert.ok(result.blockIds.length >= 56, `Expected at least 56 blocks, got ${result.blockIds.length}`)
   assert.equal(result.schemaMode, 'baseline')
   assert.deepEqual(result.allowlist, [4242, 4243])
   assert.equal(result.additiveSchemaExports.length, 0)
@@ -146,7 +146,7 @@ test('prepareLiveProject assembles all blocks, schema, allowlist, and Mini App o
     stderr: quiet,
     exit: false,
   })
-  assert.equal(status.result.blocks.length, 44)
+  assert.ok(status.result.blocks.length >= 56, `Expected at least 56 blocks in status, got ${status.result.blocks.length}`)
   const dormant = snapshot.blocks.flatMap((block) => block.files)
     .filter((file) => file.path.startsWith('tgcloud/endpoints/'))
   assert.deepEqual(

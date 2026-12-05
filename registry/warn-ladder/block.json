@@ -1,0 +1,26 @@
+{
+  "id": "warn-ladder",
+  "name": "Warn ladder",
+  "description": "Admin-gated group warning strikes with admin-target protection, single-execution threshold punishment, and operation journaling.",
+  "category": "community",
+  "version": "0.1.0",
+  "dependencies": [
+    "admin-acl",
+    "operation-journal"
+  ],
+  "integration": [
+    "Install admin-acl and operation-journal first, then copy tgcloud/lib/gramblocks/warn-ladder.js and warn-ladder-schema.js.",
+    "Re-export gbWarnRules, gbWarnStates, and gbWarnStrikes from tgcloud/schema.js alongside gbOpJournal, then review and run your migration.",
+    "Configure per-chat limits with await setWarnRule({ db, apiInjected, chatId, actorId, threshold: 3, mode: 'mute', durationSec: 3600, resetOnPunish: true }) or rely on the default 3-strike mute rule.",
+    "On moderation /warn commands, call await warnUser({ db, apiInjected, chatId, actorId, targetUserId, reason, eventId }). Pass a stable eventId such as update:<update_id> or msg:<chat_id>:<message_id> so replays do not double-strike.",
+    "Use pardonLastWarn, resetWarns, getWarns, and reconcilePunishment for operator pardon, reset, inspection, and outcome_unknown recovery."
+  ],
+  "sources": [
+    "https://missrose.org/docs/anti-spam/locks/",
+    "https://core.telegram.org/bots/api#banchatmember",
+    "https://core.telegram.org/bots/api#restrictchatmember"
+  ],
+  "verification": [
+    "local"
+  ]
+}

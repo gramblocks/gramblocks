@@ -1,0 +1,23 @@
+{
+  "id": "start-deep-link",
+  "name": "Start deep link",
+  "description": "Parses 64-byte /start deep-link payloads, stores opaque single-use or reusable tokens for longer workflows, and guards single-use replay with idempotency leases.",
+  "category": "bot",
+  "version": "0.1.0",
+  "dependencies": [
+    "idempotency-lease"
+  ],
+  "integration": [
+    "Copy tgcloud/lib/gramblocks/start-deep-link.js and start-deep-link-schema.js alongside idempotency-lease; re-export gbIdempotency and gbStartDeepLinks from tgcloud/schema.js and migrate.",
+    "Build outbound /start links with prepareStartLink({ db, workflow, payload, botUsername }) or createStartToken({ db, workflow, payload, botUsername }): compact ASCII payloads up to 64 bytes encode inline, while longer JSON workflows, restricted targets, or single-use tokens store an opaque tok_... token.",
+    "Handle inbound /start messages with resolveStartDeepLink({ db, message, botUsername, onRedeem }): inline payloads return parsed route parts, and tok_... tokens are redeemed through idempotency-lease so single-use replays and concurrent claims fail closed.",
+    "Keep Mini App start_param / startapp launches on mini-app-start-param and immutable first-touch referral attribution on referral-attribution; if using user-data-retention, include gb_start_deep_links in your retention source list."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/features#deep-linking",
+    "https://core.telegram.org/bots/serverless"
+  ],
+  "verification": [
+    "local"
+  ]
+}

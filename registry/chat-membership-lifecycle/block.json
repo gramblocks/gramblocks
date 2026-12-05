@@ -1,0 +1,21 @@
+{
+  "id": "chat-membership-lifecycle",
+  "name": "Chat membership lifecycle",
+  "description": "Monotonic persistence of bot my_chat_member updates, mapping private kicked events to blocked.",
+  "category": "bot",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Copy tgcloud/lib/gramblocks/chat-membership-lifecycle.js and chat-membership-lifecycle-schema.js; re-export gbChatMemberships from tgcloud/schema.js and migrate.",
+    "In tgcloud/handlers/my_chat_member.js: import { recordMyChatMember } from '../lib/gramblocks/chat-membership-lifecycle.js'; await recordMyChatMember({ db, update });",
+    "Before sending outbound messages, await isChatReachable({ db, chatId }) or getChatMembership({ db, chatId }) and skip private chats in status 'blocked' as well as left/kicked chats.",
+    "When configuring user-data-retention for private chats, include { name: 'chat_membership', table: 'gb_chat_memberships', userIdColumn: 'chat_id', limit: 1 } in your retention sources."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#chatmemberupdated",
+    "https://core.telegram.org/bots/api#chatmember",
+    "https://core.telegram.org/bots/faq#broadcasting-to-users",
+    "https://core.telegram.org/bots/serverless"
+  ],
+  "verification": ["local", "emulation"]
+}

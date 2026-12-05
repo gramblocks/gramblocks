@@ -46,6 +46,11 @@ import {
   deleteUserData,
   DEFAULT_USER_PROFILE_SOURCE,
 } from "../registry/user-data-retention/files/tgcloud/lib/gramblocks/user-data-retention.js";
+import {
+  setKvTtl,
+  getKvTtl,
+  deleteKvTtl,
+} from "../registry/kv-ttl-store/files/tgcloud/lib/gramblocks/kv-ttl-store.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 register("./helpers/sdk-alias-loader.mjs", pathToFileURL(join(root, "test/")));
@@ -121,6 +126,11 @@ describe("schema fragments", () => {
         "user-data-retention",
         "../registry/user-data-retention/files/tgcloud/lib/gramblocks/user-data-retention-schema.js",
         ["gbUserProfiles", "gbUserRetentionLog"],
+      ],
+      [
+        "kv-ttl-store",
+        "../registry/kv-ttl-store/files/tgcloud/lib/gramblocks/kv-ttl-store-schema.js",
+        ["gbKvTtl"],
       ],
     ];
 
@@ -284,6 +294,41 @@ describe("idempotency-lease", () => {
     });
     assert.equal(rejected.outcome, "rejected");
     await abortIdempotencyLease({ db, scope: "s", key: "k", owner: "owner", now: 3 });
+  });
+});
+
+describe("kv-ttl-store", () => {
+  it("returns a value before TTL and removes expired keys on read", async () => {
+    const common = { db, key: "handoff", value: { nonce: "abc" }, ttlMs: 100 };
+    await setKvTtl({ ...common, scope: "flow", now: 1000 });
+    assert.deepEqual(await getKvTtl({ db, scope: "flow", key: "handoff", now: 1050 }), {
+      value: { nonce: "abc" },
+      expiresAt: 1100,
+    });
+    assert.equal(await getKvTtl({ db, scope: "flow", key: "handoff", now: 1100 }), null);
+    const row = await db.get(
+      `SELECT kv_key FROM gb_kv_ttl WHERE scope = :scope AND kv_key = :key`,
+      { ":scope": "flow", ":key": "handoff" },
+    );
+    assert.equal(row, null);
+  });
+
+  it("isolates the same key across scopes", async () => {
+    const key = "shared-key";
+    await setKvTtl({ db, scope: "alpha", key, value: 1, ttlMs: 60_000, now: 0 });
+    await setKvTtl({ db, scope: "beta", key, value: 2, ttlMs: 60_000, now: 0 });
+    assert.deepEqual(await getKvTtl({ db, scope: "alpha", key, now: 1 }), { value: 1, expiresAt: 60_000 });
+    assert.deepEqual(await getKvTtl({ db, scope: "beta", key, now: 1 }), { value: 2, expiresAt: 60_000 });
+  });
+
+  it("refreshes an expired entry on write and allows explicit delete", async () => {
+    await setKvTtl({ db, scope: "s", key: "k", value: "old", ttlMs: 10, now: 0 });
+    assert.equal(await getKvTtl({ db, scope: "s", key: "k", now: 50 }), null);
+    await setKvTtl({ db, scope: "s", key: "k", value: "new", ttlMs: 100, now: 50 });
+    assert.deepEqual(await getKvTtl({ db, scope: "s", key: "k", now: 60 }), { value: "new", expiresAt: 150 });
+    const removed = await deleteKvTtl({ db, scope: "s", key: "k" });
+    assert.equal(removed.deleted, true);
+    assert.equal(await getKvTtl({ db, scope: "s", key: "k", now: 60 }), null);
   });
 });
 

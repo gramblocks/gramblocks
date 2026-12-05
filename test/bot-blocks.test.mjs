@@ -14,6 +14,7 @@ const BLOCK_IDS = [
   "admin-acl",
   "inline-menu",
   "required-channel-join",
+  "join-captcha",
   "mod-locks",
   "mod-blocklist",
   "mod-report",
@@ -60,6 +61,7 @@ before(async () => {
   mod.adminAcl = await load("admin-acl.js");
   mod.inlineMenu = await load("inline-menu.js");
   mod.requiredChannelJoin = await load("required-channel-join.js");
+  mod.joinCaptcha = await load("join-captcha.js");
   mod.modLocks = await load("mod-locks.js");
   mod.modBlocklist = await load("mod-blocklist.js");
   mod.modReport = await load("mod-report.js");
@@ -360,6 +362,192 @@ test("required-channel-join fails closed on inaccessible channels", async () => 
 
   const prompt = joinPrompt(["@okchannel"]);
   assert.equal(prompt.reply_markup.inline_keyboard[0][0].url, "https://t.me/okchannel");
+});
+
+// —— join-captcha ————————————————————————————————————————————————
+
+test("join-captcha mints one challenge per join and replays duplicates", async () => {
+  const store = mod.joinCaptcha.createMemoryJoinCaptchaStore();
+  const { apiInjected, calls } = fakeApi({
+    sendMessage: async () => ({ message_id: 9 }),
+  });
+
+  const first = await mod.joinCaptcha.createJoinChallenge({
+    store,
+    chatId: -1001,
+    userId: 42,
+    eventId: "update:9001",
+  });
+  assert.equal(first.ok, true);
+  assert.equal(first.created, true);
+  assert.equal(first.challenge.status, "awaiting");
+  assert.equal(first.challenge.expiresAt, first.challenge.createdAt + mod.joinCaptcha.DEFAULT_JOIN_CAPTCHA_TTL_SECONDS * 1000);
+  assert.equal(calls.length, 0, "challenge minting must not call the Bot API");
+
+  const duplicate = await mod.joinCaptcha.createJoinChallenge({
+    store,
+    chatId: -1001,
+    userId: 42,
+    eventId: "update:9001",
+  });
+  assert.equal(duplicate.ok, true);
+  assert.equal(duplicate.created, false);
+  assert.equal(duplicate.challenge.id, first.challenge.id);
+  assert.equal(duplicate.replayed, true);
+
+  const redelivery = await mod.joinCaptcha.createJoinChallenge({
+    store,
+    chatId: -1001,
+    userId: 42,
+    eventId: "update:9002",
+  });
+  assert.equal(redelivery.ok, true);
+  assert.equal(redelivery.created, false);
+  assert.equal(redelivery.challenge.id, first.challenge.id);
+
+  const otherMember = await mod.joinCaptcha.createJoinChallenge({ store, chatId: -1001, userId: 77 });
+  assert.equal(otherMember.created, true);
+  assert.notEqual(otherMember.challenge.id, first.challenge.id);
+});
+
+test("join-captcha refuses another user's button and admits the bound joiner on success", async () => {
+  const store = mod.joinCaptcha.createMemoryJoinCaptchaStore();
+  const { apiInjected, calls } = fakeApi({
+    getChatMember: async ({ user_id }) => ({
+      status: user_id === 1 ? "creator" : "member",
+      user: { id: user_id, is_bot: false, first_name: "U" },
+    }),
+    restrictChatMember: async () => true,
+    answerCallbackQuery: async () => true,
+  });
+  const captcha = mod.joinCaptcha.createJoinCaptcha({ apiInjected, store, botUserId: 1 });
+
+  const challenge = await mod.joinCaptcha.createJoinChallenge({ store, chatId: -1001, userId: 42, eventId: "update:9001" });
+  assert.equal(challenge.ok, true);
+
+  const { data } = captcha.encode(mod.joinCaptcha.JOIN_CAPTCHA_ROUTE, "42");
+  const queryFor = (id, userId) => ({
+    id,
+    from: { id: userId, is_bot: false, first_name: userId === 42 ? "Ada" : "Eve" },
+    data,
+    message: { message_id: 5, chat: { id: -1001, type: "supergroup" }, date: 1 },
+  });
+
+  const refused = await captcha.handle(queryFor("cq1", 99));
+  assert.equal(refused.handled, true);
+  assert.equal(refused.reason, "actor_mismatch");
+  assert.equal(calls.some((c) => c.method === "restrictChatMember"), false, "foreign button must not admit anyone");
+
+  const admitted = await captcha.handle(queryFor("cq2", 42));
+  assert.equal(admitted.handled, true);
+  assert.equal(admitted.result.admitted, true);
+  assert.equal(calls.filter((c) => c.method === "restrictChatMember").length, 1);
+  assert.deepEqual(calls.find((c) => c.method === "restrictChatMember").params, {
+    chat_id: -1001,
+    user_id: 42,
+    permissions: { can_send_messages: true },
+  });
+
+  const alreadyAdmitted = await captcha.handle(queryFor("cq3", 42));
+  assert.equal(alreadyAdmitted.result.admitted, true);
+  assert.equal(calls.filter((c) => c.method === "restrictChatMember").length, 1, "admitted joiner must not be challenged twice");
+});
+
+test("join-captcha refuses admission when restrictChatMember fails and keeps the user not admitted", async () => {
+  const store = mod.joinCaptcha.createMemoryJoinCaptchaStore();
+  const failing = fakeApi({
+    getChatMember: async ({ user_id }) => ({
+      status: user_id === 1 ? "creator" : "member",
+      user: { id: user_id, is_bot: false, first_name: "U" },
+    }),
+    restrictChatMember: async () => {
+      throw Object.assign(new Error("denied"), {
+        error_code: 400,
+        description: "Bad Request: not enough rights to restrict a chat member",
+      });
+    },
+    answerCallbackQuery: async () => true,
+  });
+
+  const challenge = await mod.joinCaptcha.createJoinChallenge({ store, chatId: -1001, userId: 42, eventId: "update:9001" });
+  assert.equal(challenge.ok, true);
+
+  const decision = await mod.joinCaptcha.admitJoinChallenge({
+    apiInjected: failing.apiInjected,
+    store,
+    chatId: -1001,
+    userId: 42,
+    actorUserId: 42,
+    botUserId: 1,
+  });
+  assert.equal(decision.ok, false);
+  assert.equal(decision.admitted, false);
+  assert.equal(decision.error_code, 400);
+  assert.equal((await store.get(-1001, 42)).status, "awaiting", "failed restrictChatMember must not mark the user admitted");
+});
+
+test("join-captcha decides expiry on a later update and mints a fresh challenge after expiry", async () => {
+  const store = mod.joinCaptcha.createMemoryJoinCaptchaStore();
+  const created = await mod.joinCaptcha.createJoinChallenge({
+    store,
+    chatId: -1001,
+    userId: 42,
+    eventId: "update:9001",
+    now: 1000,
+    ttlSeconds: 60,
+  });
+  assert.equal(created.ok, true);
+  assert.equal(created.challenge.expiresAt, 61000);
+
+  const beforeExpiry = await mod.joinCaptcha.evaluateJoinChallenge({ store, chatId: -1001, userId: 42, now: 60999 });
+  assert.equal(beforeExpiry.ok, true);
+  assert.equal(beforeExpiry.status, "awaiting");
+
+  const afterExpiry = await mod.joinCaptcha.evaluateJoinChallenge({ store, chatId: -1001, userId: 42, now: 61000 });
+  assert.equal(afterExpiry.ok, false);
+  assert.equal(afterExpiry.status, "expired");
+  assert.equal(afterExpiry.reason, "expired");
+  assert.equal((await store.get(-1001, 42)).status, "expired");
+
+  const fresh = await mod.joinCaptcha.createJoinChallenge({ store, chatId: -1001, userId: 42, eventId: "update:9002", now: 8000 });
+  assert.equal(fresh.ok, true);
+  assert.equal(fresh.created, true);
+  assert.equal(fresh.challenge.status, "awaiting");
+  assert.equal(fresh.challenge.expiresAt, 308000);
+});
+
+test("join-captcha fails closed on missing gate context", async () => {
+  const store = mod.joinCaptcha.createMemoryJoinCaptchaStore();
+  const deniedNoChallenge = await mod.joinCaptcha.admitJoinChallenge({
+    apiInjected: async () => true,
+    store,
+    chatId: -1001,
+    userId: 42,
+    actorUserId: 42,
+    botUserId: 1,
+  });
+  assert.equal(deniedNoChallenge.ok, false);
+  assert.equal(deniedNoChallenge.admitted, false);
+  assert.equal(deniedNoChallenge.reason, "no_challenge");
+
+  const deniedMissingBot = await mod.joinCaptcha.admitJoinChallenge({ apiInjected: async () => true, store, chatId: -1001, userId: 42 });
+  assert.equal(deniedMissingBot.reason, "missing_bot_user_id");
+
+  const minted = await mod.joinCaptcha.createJoinChallenge({ store, chatId: -1001, userId: 42 });
+  assert.equal(minted.ok, true);
+  const withoutStore = await mod.joinCaptcha.createJoinChallenge({ store: null, chatId: -1001, userId: 42 });
+  assert.equal(withoutStore.ok, false);
+  assert.equal(withoutStore.reason, "missing_store");
+});
+
+test("join-captcha prompt encodes the bound single-use button", () => {
+  const prompt = mod.joinCaptcha.joinCaptchaPrompt({ userId: 42 });
+  assert.equal(typeof prompt.text, "string");
+  const button = prompt.reply_markup.inline_keyboard[0][0];
+  assert.equal(button.callback_data, "gb:join:42");
+  const decoded = mod.callbackRouter.decodeCallbackData(button.callback_data);
+  assert.deepEqual(decoded, { route: "join", payload: "42" });
+  assert.equal(mod.callbackRouter.validateCallbackData(button.callback_data).ok, true);
 });
 
 // —— mod-locks ————————————————————————————————————————————————
