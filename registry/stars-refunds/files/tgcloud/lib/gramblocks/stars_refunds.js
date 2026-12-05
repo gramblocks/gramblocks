@@ -8,9 +8,10 @@ import {
   defaultNowSeconds,
 } from './stars_orders.js';
 import { gbStarsOrders } from './stars_orders_schema.js';
-import { refundEventKey, settlementEventKey } from './stars_settlement.js';
+import { lookupOfficialStarRefund, refundEventKey, settlementEventKey } from './stars_settlement.js';
 import { gbStarsLedger } from './stars_settlement_schema.js';
 import { revokeEntitlementByCharge } from './stars_entitlements.js';
+import { reverseUsageForRefund } from './stars_usage.js';
 import { gbStarsRefunds } from './stars_refunds_schema.js';
 
 export { gbStarsRefunds };
@@ -48,8 +49,119 @@ async function markOrderRefundedForCharge({ orderId, telegramUserId, chargeId, n
     .run();
 }
 
+const AMBIGUOUS_REFUND_CODES = new Set([
+  'ETIMEDOUT',
+  'ECONNRESET',
+  'ECONNABORTED',
+  'EAI_AGAIN',
+  'ENETUNREACH',
+  'EPIPE',
+  'ABORT_ERR',
+  'ERR_NETWORK',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_SOCKET',
+]);
+
+/**
+ * Outcome of `refundStarPayment` is unknown, or Telegram already shows the charge
+ * refunded. Do not call the method again until a verified event or official
+ * transaction confirms it.
+ *
+ * @param {unknown} err
+ * @returns {boolean}
+ */
+function isAmbiguousBotRefundError(err) {
+  if (!err || typeof err !== 'object') {
+    return /timeout|timed out|network|econnreset|socket|fetch failed|aborted/i.test(String(err ?? ''));
+  }
+  if (err.ambiguous === true || err.refundAmbiguous === true) return true;
+  const code = err.code || err.cause?.code;
+  if (typeof code === 'string' && (AMBIGUOUS_REFUND_CODES.has(code) || code.startsWith('UND_ERR_'))) return true;
+  const status = err.error_code ?? err.status ?? err.statusCode;
+  if (status === 429 || (typeof status === 'number' && status >= 500)) return true;
+  const description = `${err.description || ''} ${err.message || ''}`;
+  if (/CHARGE_ALREADY_REFUNDED|already refunded/i.test(description)) return true;
+  return /timeout|timed out|network|econnreset|socket hang up|fetch failed|aborted/i.test(description);
+}
+
+/**
+ * @param {typeof sdkDb} db
+ * @param {string} name
+ */
+async function tableExists(db, name) {
+  if (typeof db?.get !== 'function') return false;
+  const row = await db.get(
+    `SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = :name`,
+    { ':name': name },
+  );
+  return Boolean(row);
+}
+
+function assertRevokeCallback(onRevoke) {
+  if (onRevoke != null && typeof onRevoke !== 'function') {
+    throw new StarsOrderError('INVALID_ON_REVOKE', 'onRevoke must be a function when provided');
+  }
+}
+
+function mergeEntitlementRows(...groups) {
+  const out = [];
+  const seen = new Set();
+  for (const group of groups) {
+    for (const row of group || []) {
+      const key = row?.entitlementKey || `${row?.telegramUserId}:${row?.entitlementId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(row);
+    }
+  }
+  return out;
+}
+
+/**
+ * Subscription revoke lives in stars-subscriptions. Import it only when that
+ * table is installed so a partial assembly without the block still boots.
+ * Refunds own the call so a missing onRevoke cannot leave the subscription active.
+ *
+ * @param {Object} args
+ */
+async function applyInstalledSubscriptionRefund(args) {
+  if (!(await tableExists(args.db, 'gb_stars_subscriptions'))) {
+    return { revokedSubscriptions: [], revokedEntitlements: [], refundRoles: [] };
+  }
+  const { revokeSubscriptionByCharge } = await import('./stars_subscriptions.js');
+  return revokeSubscriptionByCharge(args);
+}
+
+/**
+ * @param {typeof sdkDb} db
+ * @param {string} chargeId
+ * @param {number} telegramUserId
+ */
+async function requireDurableRefundMarker(db, chargeId, telegramUserId) {
+  const marker = await db
+    .select()
+    .from(gbStarsLedger)
+    .where(eq(gbStarsLedger.eventKey, refundEventKey(chargeId)))
+    .get();
+  if (!marker || marker.eventType !== 'refund') {
+    throw new StarsOrderError(
+      'REFUND_NOT_RECORDED',
+      `Refund effects require a durable refund marker for ${chargeId}`,
+    );
+  }
+  if (marker.telegramUserId !== telegramUserId) {
+    throw new StarsOrderError('USER_MISMATCH', 'Refund marker belongs to a different Telegram user');
+  }
+  return marker;
+}
+
 /**
  * Complete idempotent local refund effects (ledger marker assumed present).
+ * Subscription and usage effects run from the installed blocks after the marker
+ * is durable. Caller `onRevoke` is extra integration and cannot skip those effects.
+ * Usage reversal runs after `onRevoke` so a caller that performs it stays first;
+ * a missing callback still claws credits back.
  * Safe to replay after mid-write failure.
  */
 async function completeLocalRefundEffects({
@@ -62,6 +174,9 @@ async function completeLocalRefundEffects({
   onRevoke,
   db,
 }) {
+  await requireDurableRefundMarker(db, chargeId, telegramUserId);
+  assertRevokeCallback(onRevoke);
+
   if (orderId) {
     await markOrderRefundedForCharge({
       orderId,
@@ -72,13 +187,25 @@ async function completeLocalRefundEffects({
     });
   }
 
-  const revokedEntitlements = await revokeEntitlementByCharge({
+  const subscriptionEffects = await applyInstalledSubscriptionRefund({
+    telegramUserId,
+    telegramPaymentChargeId: chargeId,
+    reason,
+    now: () => nowSec,
+    db,
+  });
+
+  const revokedByCharge = await revokeEntitlementByCharge({
     telegramUserId,
     sourceChargeId: chargeId,
     reason,
     now: () => nowSec,
     db,
   });
+  const revokedEntitlements = mergeEntitlementRows(
+    subscriptionEffects.revokedEntitlements,
+    revokedByCharge,
+  );
 
   if (typeof onRevoke === 'function') {
     await onRevoke({
@@ -88,6 +215,16 @@ async function completeLocalRefundEffects({
       amountStars,
       reason,
       nowSec,
+    });
+  }
+
+  if (await tableExists(db, 'gb_stars_credit_entries')) {
+    await reverseUsageForRefund({
+      telegramUserId,
+      sourceChargeId: chargeId,
+      reason,
+      now: () => nowSec,
+      db,
     });
   }
 
@@ -128,6 +265,7 @@ export async function issueStarRefund({
   if (typeof telegramPaymentChargeId !== 'string' || telegramPaymentChargeId.length === 0) {
     throw new StarsOrderError('INVALID_CHARGE_ID', 'telegramPaymentChargeId is required');
   }
+  assertRevokeCallback(onRevoke);
 
   const settlement = await db
     .select()
@@ -217,7 +355,8 @@ export async function issueStarRefund({
       .returning()
       .run();
     claimRow = retried[0] ?? null;
-  } else if (existingRefundRow.status === 'requested') {
+  } else if (existingRefundRow.status === 'requested' || existingRefundRow.status === 'ambiguous') {
+    // The Bot API call may already have succeeded. Never repeat it from this state.
     return {
       status: 'in_progress',
       duplicate: true,
@@ -268,6 +407,29 @@ export async function issueStarRefund({
       throw new StarsOrderError('REFUND_BOT_API_FALSE', 'Bot API refundStarPayment returned falsy result');
     }
   } catch (err) {
+    if (isAmbiguousBotRefundError(err)) {
+      await db
+        .update(gbStarsRefunds)
+        .set({
+          status: 'ambiguous',
+          errorMessage: err?.message || String(err),
+          updatedAt: now(),
+        })
+        .where(
+          and(
+            eq(gbStarsRefunds.telegramPaymentChargeId, telegramPaymentChargeId),
+            eq(gbStarsRefunds.status, 'requested'),
+          ),
+        )
+        .run();
+      const ambiguous = new StarsOrderError(
+        'REFUND_AMBIGUOUS',
+        `refundStarPayment outcome is ambiguous for ${telegramPaymentChargeId}; recover from a verified refunded_payment or bounded getStarTransactions`,
+        { telegramPaymentChargeId },
+      );
+      ambiguous.cause = err;
+      throw ambiguous;
+    }
     await db
       .update(gbStarsRefunds)
       .set({
@@ -367,6 +529,7 @@ export async function handleRefundedPayment(
   message,
   { onRevoke, now = defaultNowSeconds, db = sdkDb } = {},
 ) {
+  assertRevokeCallback(onRevoke);
   const rp = message?.refunded_payment;
   if (!rp || typeof rp !== 'object') {
     throw new StarsOrderError('MISSING_REFUNDED_PAYMENT', 'message.refunded_payment is required');
@@ -440,6 +603,12 @@ export async function handleRefundedPayment(
     .onConflictDoNothing()
     .run();
 
+  const priorRefundRow = await db
+    .select()
+    .from(gbStarsRefunds)
+    .where(eq(gbStarsRefunds.telegramPaymentChargeId, chargeId))
+    .get();
+
   const insertedRefund = await db
     .insert(gbStarsRefunds)
     .values({
@@ -460,8 +629,9 @@ export async function handleRefundedPayment(
     .returning()
     .run();
 
-  const firstCompletion = Boolean(insertedRefund && insertedRefund.length > 0);
-  if (!firstCompletion) {
+  const firstInsert = Boolean(insertedRefund && insertedRefund.length > 0);
+  const promotedIncomplete = !firstInsert && priorRefundRow && priorRefundRow.status !== 'completed';
+  if (!firstInsert) {
     await db
       .update(gbStarsRefunds)
       .set({
@@ -487,13 +657,221 @@ export async function handleRefundedPayment(
     db,
   });
 
-  if (!firstCompletion) {
+  if (!firstInsert && !promotedIncomplete) {
     return { status: 'duplicate', reversed: false, revokedEntitlements };
   }
 
   return {
     status: 'reversed',
     reversed: true,
+    revokedEntitlements,
+  };
+}
+
+/**
+ * Finish a refund whose Bot API result was lost or is still `requested` / `ambiguous`.
+ * Confirms the refund from a durable local marker, or from one bounded
+ * `getStarTransactions` window. Never calls `refundStarPayment`.
+ *
+ * @param {Object} params
+ * @param {number} params.telegramUserId
+ * @param {string} params.telegramPaymentChargeId
+ * @param {number} [params.offset=0]
+ * @param {number} [params.limit=100]
+ * @param {string} [params.reason]
+ * @param {Function} [params.onRevoke]
+ * @param {() => number} [params.now]
+ * @param {typeof sdkDb} [params.db]
+ * @param {typeof sdkApi} [params.api]
+ * @returns {Promise<{
+ *   status: 'recovered' | 'already_refunded' | 'unconfirmed' | 'not_ambiguous',
+ *   duplicate: boolean,
+ *   reason?: string,
+ *   refund: Record<string, unknown> | null,
+ *   revokedEntitlements: Record<string, unknown>[]
+ * }>}
+ */
+export async function recoverAmbiguousStarRefund({
+  telegramUserId,
+  telegramPaymentChargeId,
+  offset = 0,
+  limit = 100,
+  reason,
+  onRevoke,
+  now = defaultNowSeconds,
+  db = sdkDb,
+  api = sdkApi,
+}) {
+  const userId = assertTelegramUserId(telegramUserId);
+  if (typeof telegramPaymentChargeId !== 'string' || telegramPaymentChargeId.length === 0) {
+    throw new StarsOrderError('INVALID_CHARGE_ID', 'telegramPaymentChargeId is required');
+  }
+  if (!Number.isSafeInteger(offset) || offset < 0) {
+    throw new StarsOrderError('INVALID_OFFSET', 'offset must be a non-negative integer');
+  }
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+    throw new StarsOrderError('INVALID_LIMIT', 'limit must be an integer from 1 to 100');
+  }
+  assertRevokeCallback(onRevoke);
+
+  const settlement = await db
+    .select()
+    .from(gbStarsLedger)
+    .where(eq(gbStarsLedger.eventKey, settlementEventKey(telegramPaymentChargeId)))
+    .get();
+  if (!settlement) {
+    throw new StarsOrderError('SETTLEMENT_NOT_FOUND', `No settlement found for charge ${telegramPaymentChargeId}`);
+  }
+  if (settlement.telegramUserId !== userId) {
+    throw new StarsOrderError('USER_MISMATCH', 'Charge ID belongs to a different Telegram user');
+  }
+
+  const refundRow = await db
+    .select()
+    .from(gbStarsRefunds)
+    .where(eq(gbStarsRefunds.telegramPaymentChargeId, telegramPaymentChargeId))
+    .get();
+
+  const marker = await db
+    .select()
+    .from(gbStarsLedger)
+    .where(eq(gbStarsLedger.eventKey, refundEventKey(telegramPaymentChargeId)))
+    .get();
+
+  const doneSec = now();
+  const effectReason = reason || refundRow?.reason || 'merchant_refund';
+
+  if (marker || refundRow?.status === 'completed') {
+    if (!marker) {
+      await db
+        .insert(gbStarsLedger)
+        .values({
+          eventKey: refundEventKey(telegramPaymentChargeId),
+          eventType: 'refund',
+          telegramPaymentChargeId,
+          providerPaymentChargeId: settlement.providerPaymentChargeId ?? null,
+          orderId: settlement.orderId ?? null,
+          telegramUserId: userId,
+          sku: settlement.sku ?? null,
+          currency: STARS_CURRENCY,
+          amountStars: settlement.amountStars,
+          isRecurring: settlement.isRecurring ?? 0,
+          isFirstRecurring: settlement.isFirstRecurring ?? 0,
+          subscriptionExpirationDate: settlement.subscriptionExpirationDate ?? null,
+          grantState: 'applied',
+          lastError: null,
+          occurredAt: doneSec,
+          appliedAt: doneSec,
+          updatedAt: doneSec,
+        })
+        .onConflictDoNothing()
+        .run();
+    }
+    const revokedEntitlements = await completeLocalRefundEffects({
+      telegramUserId: userId,
+      chargeId: telegramPaymentChargeId,
+      orderId: settlement.orderId ?? refundRow?.orderId ?? null,
+      amountStars: settlement.amountStars,
+      reason: effectReason,
+      nowSec: doneSec,
+      onRevoke,
+      db,
+    });
+    return {
+      status: refundRow?.status === 'completed' && marker ? 'already_refunded' : 'recovered',
+      duplicate: Boolean(marker),
+      refund: refundRow ?? { telegramPaymentChargeId, status: 'completed' },
+      revokedEntitlements,
+    };
+  }
+
+  if (!refundRow || !['requested', 'ambiguous', 'failed'].includes(refundRow.status)) {
+    return {
+      status: 'not_ambiguous',
+      duplicate: false,
+      refund: refundRow ?? null,
+      revokedEntitlements: [],
+    };
+  }
+
+  const lookup = await lookupOfficialStarRefund({
+    telegramPaymentChargeId,
+    telegramUserId: userId,
+    amountStars: settlement.amountStars,
+    offset,
+    limit,
+    api,
+  });
+  if (!lookup.found) {
+    return {
+      status: 'unconfirmed',
+      duplicate: false,
+      reason: lookup.reason,
+      refund: refundRow,
+      revokedEntitlements: [],
+    };
+  }
+
+  await db
+    .insert(gbStarsLedger)
+    .values({
+      eventKey: refundEventKey(telegramPaymentChargeId),
+      eventType: 'refund',
+      telegramPaymentChargeId,
+      providerPaymentChargeId: settlement.providerPaymentChargeId ?? null,
+      orderId: settlement.orderId ?? null,
+      telegramUserId: userId,
+      sku: settlement.sku ?? null,
+      currency: STARS_CURRENCY,
+      amountStars: settlement.amountStars,
+      isRecurring: settlement.isRecurring ?? 0,
+      isFirstRecurring: settlement.isFirstRecurring ?? 0,
+      subscriptionExpirationDate: settlement.subscriptionExpirationDate ?? null,
+      grantState: 'applied',
+      lastError: null,
+      occurredAt: doneSec,
+      appliedAt: doneSec,
+      updatedAt: doneSec,
+    })
+    .onConflictDoNothing()
+    .run();
+
+  const completedRows = await db
+    .update(gbStarsRefunds)
+    .set({
+      status: 'completed',
+      completedAt: doneSec,
+      errorMessage: null,
+      updatedAt: doneSec,
+    })
+    .where(
+      and(
+        eq(gbStarsRefunds.telegramPaymentChargeId, telegramPaymentChargeId),
+        or(
+          eq(gbStarsRefunds.status, 'requested'),
+          eq(gbStarsRefunds.status, 'ambiguous'),
+          eq(gbStarsRefunds.status, 'failed'),
+        ),
+      ),
+    )
+    .returning()
+    .run();
+
+  const revokedEntitlements = await completeLocalRefundEffects({
+    telegramUserId: userId,
+    chargeId: telegramPaymentChargeId,
+    orderId: settlement.orderId ?? refundRow.orderId ?? null,
+    amountStars: settlement.amountStars,
+    reason: effectReason,
+    nowSec: doneSec,
+    onRevoke,
+    db,
+  });
+
+  return {
+    status: 'recovered',
+    duplicate: false,
+    refund: completedRows[0] ?? { ...refundRow, status: 'completed' },
     revokedEntitlements,
   };
 }

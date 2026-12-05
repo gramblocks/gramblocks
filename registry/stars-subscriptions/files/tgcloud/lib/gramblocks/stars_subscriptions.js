@@ -6,8 +6,9 @@ import {
   assertTelegramUserId,
   defaultNowSeconds,
 } from './stars_orders.js';
-import { refundEventKey, settlementEventKey } from './stars_settlement.js';
-import { grantEntitlement, revokeEntitlementByCharge } from './stars_entitlements.js';
+import { gbStarsLedger } from './stars_settlement_schema.js';
+import { loadRefundChargeIds, refundEventKey, settlementEventKey } from './stars_settlement.js';
+import { grantEntitlement, revokeEntitlementByCharge, revokeEntitlementById } from './stars_entitlements.js';
 import { gbStarsSubscriptions } from './stars_subscriptions_schema.js';
 
 export { gbStarsSubscriptions };
@@ -133,6 +134,14 @@ export async function applySubscriptionPayment(
        "updated_at" = excluded."updated_at"
      WHERE "gb_stars_subscriptions"."latest_charge_id" != excluded."latest_charge_id"
        AND "gb_stars_subscriptions"."current_period_end" <= excluded."current_period_end"
+       AND NOT EXISTS (
+         SELECT 1 FROM "gb_stars_ledger"
+         WHERE "event_type" = 'refund'
+           AND "event_key" IN (
+             'refund:' || "gb_stars_subscriptions"."initial_charge_id",
+             'refund:' || "gb_stars_subscriptions"."latest_charge_id"
+           )
+       )
      RETURNING *`,
     {
       ':subKey': subKey,
@@ -170,6 +179,29 @@ export async function applySubscriptionPayment(
     );
     if (refundRow) {
       throw new StarsOrderError('REFUNDED_CHARGE_CANNOT_GRANT', 'Cannot apply refunded subscription charge');
+    }
+    const blocked = await db.get(
+      `SELECT "subscription_key" AS "subscription_key" FROM "gb_stars_subscriptions"
+       WHERE "subscription_key" = :subKey
+         AND (
+           EXISTS (
+             SELECT 1 FROM "gb_stars_ledger"
+             WHERE "event_type" = 'refund'
+               AND "event_key" = 'refund:' || "gb_stars_subscriptions"."initial_charge_id"
+           )
+           OR EXISTS (
+             SELECT 1 FROM "gb_stars_ledger"
+             WHERE "event_type" = 'refund'
+               AND "event_key" = 'refund:' || "gb_stars_subscriptions"."latest_charge_id"
+           )
+         )`,
+      { ':subKey': subKey },
+    );
+    if (blocked) {
+      throw new StarsOrderError(
+        'REFUNDED_CHARGE_CANNOT_GRANT',
+        'Cannot renew a subscription whose initial or current charge is refunded',
+      );
     }
   }
 
@@ -263,7 +295,29 @@ export async function setSubscriptionAutoRenew({
 }
 
 /**
- * Revoke a subscription and its linked entitlement when a charge is refunded.
+ * Initial charge: the subscription's root payment. Refunding it ends access even
+ * after a renewal moved `sourceChargeId` / `latestChargeId` forward.
+ * Current charge: the latest period. Refunding it ends the access that charge funds.
+ * Old renewal: a superseded period. Refunding it returns that charge only.
+ *
+ * @param {Record<string, any>} sub
+ * @param {string} chargeId
+ * @param {string | null} settlementOrderId
+ * @param {boolean} settlementRecurring
+ * @returns {'initial' | 'current' | 'old_renewal' | 'unrelated'}
+ */
+export function classifySubscriptionRefundCharge(sub, chargeId, settlementOrderId, settlementRecurring) {
+  if (!sub) return 'unrelated';
+  if (sub.initialChargeId === chargeId) return 'initial';
+  if (sub.latestChargeId === chargeId) return 'current';
+  if (settlementRecurring && settlementOrderId && sub.orderId === settlementOrderId) return 'old_renewal';
+  return 'unrelated';
+}
+
+/**
+ * Revoke subscription access for an initial or current charge refund.
+ * Requires a durable matching refund marker. An old renewal refund records no
+ * subscription or entitlement change. Does not call the Bot API.
  *
  * @param {Object} params
  * @param {number} params.telegramUserId
@@ -271,7 +325,11 @@ export async function setSubscriptionAutoRenew({
  * @param {string} [params.reason='refunded']
  * @param {() => number} [params.now]
  * @param {typeof sdkDb} [params.db]
- * @returns {Promise<{ revokedSubscriptions: Record<string, unknown>[], revokedEntitlements: Record<string, unknown>[] }>}
+ * @returns {Promise<{
+ *   revokedSubscriptions: Record<string, unknown>[],
+ *   revokedEntitlements: Record<string, unknown>[],
+ *   refundRoles: Array<{ subscriptionKey: string, role: string, revoked: boolean }>
+ * }>}
  */
 export async function revokeSubscriptionByCharge({
   telegramUserId,
@@ -281,40 +339,104 @@ export async function revokeSubscriptionByCharge({
   db = sdkDb,
 }) {
   const userId = assertTelegramUserId(telegramUserId);
+  if (typeof telegramPaymentChargeId !== 'string' || telegramPaymentChargeId.length === 0) {
+    throw new StarsOrderError('INVALID_CHARGE_ID', 'telegramPaymentChargeId is required');
+  }
   const nowSec = now();
 
-  const revokedSubscriptions = await db
-    .update(gbStarsSubscriptions)
-    .set({
-      status: 'revoked',
-      canceledAt: nowSec,
-      updatedAt: nowSec,
-    })
-    .where(
-      and(
-        eq(gbStarsSubscriptions.telegramUserId, userId),
-        ne(gbStarsSubscriptions.status, 'revoked'),
-        or(
-          eq(gbStarsSubscriptions.initialChargeId, telegramPaymentChargeId),
-          eq(gbStarsSubscriptions.latestChargeId, telegramPaymentChargeId),
+  const marker = await db
+    .select()
+    .from(gbStarsLedger)
+    .where(eq(gbStarsLedger.eventKey, refundEventKey(telegramPaymentChargeId)))
+    .get();
+  if (!marker || marker.eventType !== 'refund') {
+    throw new StarsOrderError(
+      'REFUND_NOT_RECORDED',
+      `Cannot revoke a subscription without a durable refund marker for ${telegramPaymentChargeId}`,
+    );
+  }
+  if (marker.telegramUserId !== userId) {
+    throw new StarsOrderError('USER_MISMATCH', 'Refund marker belongs to a different Telegram user');
+  }
+
+  const settlement = await db
+    .select()
+    .from(gbStarsLedger)
+    .where(eq(gbStarsLedger.eventKey, settlementEventKey(telegramPaymentChargeId)))
+    .get();
+
+  const matchers = [
+    eq(gbStarsSubscriptions.initialChargeId, telegramPaymentChargeId),
+    eq(gbStarsSubscriptions.latestChargeId, telegramPaymentChargeId),
+  ];
+  if (settlement?.orderId) matchers.push(eq(gbStarsSubscriptions.orderId, settlement.orderId));
+
+  const subs = await db
+    .select()
+    .from(gbStarsSubscriptions)
+    .where(and(eq(gbStarsSubscriptions.telegramUserId, userId), or(...matchers)))
+    .all();
+
+  const revokedSubscriptions = [];
+  const revokedEntitlements = [];
+  const refundRoles = [];
+  const seenEntitlements = new Set();
+
+  for (const sub of subs) {
+    const role = classifySubscriptionRefundCharge(
+      sub,
+      telegramPaymentChargeId,
+      settlement?.orderId ?? null,
+      Boolean(settlement?.isRecurring),
+    );
+    if (role === 'unrelated') continue;
+    if (role === 'old_renewal') {
+      refundRoles.push({ subscriptionKey: sub.subscriptionKey, role, revoked: false });
+      continue;
+    }
+
+    const updated = await db
+      .update(gbStarsSubscriptions)
+      .set({
+        status: 'revoked',
+        canceledAt: nowSec,
+        updatedAt: nowSec,
+      })
+      .where(
+        and(
+          eq(gbStarsSubscriptions.subscriptionKey, sub.subscriptionKey),
+          eq(gbStarsSubscriptions.telegramUserId, userId),
+          ne(gbStarsSubscriptions.status, 'revoked'),
         ),
-      ),
-    )
-    .returning()
-    .run();
+      )
+      .returning()
+      .run();
+    revokedSubscriptions.push(...(updated ?? []));
 
-  const revokedEntitlements = await revokeEntitlementByCharge({
-    telegramUserId: userId,
-    sourceChargeId: telegramPaymentChargeId,
-    reason,
-    now: () => nowSec,
-    db,
-  });
+    const byId = await revokeEntitlementById({
+      telegramUserId: userId,
+      entitlementId: sub.entitlementId,
+      reason,
+      now: () => nowSec,
+      db,
+    });
+    const byCharge = await revokeEntitlementByCharge({
+      telegramUserId: userId,
+      sourceChargeId: telegramPaymentChargeId,
+      reason,
+      now: () => nowSec,
+      db,
+    });
+    for (const row of [...byId, ...byCharge]) {
+      const key = row?.entitlementKey || `${row?.telegramUserId}:${row?.entitlementId}`;
+      if (seenEntitlements.has(key)) continue;
+      seenEntitlements.add(key);
+      revokedEntitlements.push(row);
+    }
+    refundRoles.push({ subscriptionKey: sub.subscriptionKey, role, revoked: true });
+  }
 
-  return {
-    revokedSubscriptions: revokedSubscriptions ?? [],
-    revokedEntitlements,
-  };
+  return { revokedSubscriptions, revokedEntitlements, refundRoles };
 }
 
 /**
@@ -359,14 +481,16 @@ export async function getSubscriptionStatus({
   }
 
   const nowSec = now();
+  const refundedCharges = await loadRefundChargeIds(db, [sub.initialChargeId, sub.latestChargeId]);
+  const refundClosed = refundedCharges.size > 0;
   const isExpired = sub.currentPeriodEnd <= nowSec;
-  const isActive = sub.status !== 'revoked' && !isExpired;
+  const isActive = !refundClosed && sub.status !== 'revoked' && !isExpired;
 
   return {
     found: true,
     isActive,
-    autoRenewEnabled: sub.status === 'active' && !isExpired,
-    status: isExpired && sub.status !== 'revoked' ? 'expired' : sub.status,
+    autoRenewEnabled: !refundClosed && sub.status === 'active' && !isExpired,
+    status: refundClosed ? 'revoked' : isExpired && sub.status !== 'revoked' ? 'expired' : sub.status,
     currentPeriodEnd: sub.currentPeriodEnd,
     renewalCount: sub.renewalCount,
   };

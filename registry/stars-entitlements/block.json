@@ -3,7 +3,7 @@
   "name": "Stars entitlement read model",
   "description": "Server-authoritative entitlement projections gated by settled Stars ledger entries, plus Mini App read endpoint and polling helper.",
   "category": "payments",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "dependencies": ["stars-settlement-ledger"],
   "integration": [
     "Schema wiring: re-export `export { gbStarsEntitlements } from './lib/gramblocks/stars_entitlements_schema.js';` in `tgcloud/schema.js` and run `npx tgcloud migrate`.",
@@ -11,7 +11,7 @@
     "Mini App verification wiring: call `Telegram.WebApp.Serverless.call('gramblocks_stars_entitlements', {}, cb)` or `waitForEntitlement({ entitlementId: 'pro' })` from `gramblocks-web/stars-entitlements.js` after `openInvoice` returns `'paid'`.",
     "Atomic grant: `grantEntitlement` uses parameterized `db.run` `INSERT…SELECT…ON CONFLICT…WHERE RETURNING` so settlement + non-refund checks are atomic with expiry-monotonic upserts (avoids undocumented query-builder `setWhere`).",
     "Delayed & duplicate payment handling: rejects any call lacking a valid non-refunded `settlement:<chargeId>` entry (`no successful grants before settlement`); duplicate replays for the same `sourceChargeId` are idempotent no-ops.",
-    "Support & reconciliation boundary: entitlement active state is derived from `status === 'active'` and `expiresAt > now` at read time; refunds revoke entitlements by `sourceChargeId` via `revokeEntitlementByCharge`."
+    "Support & reconciliation boundary: reads fail closed as soon as a durable `refund:<chargeId>` marker matches `sourceChargeId` or `rootChargeId` (the first charge, kept across renewals). `revokeEntitlementByCharge` revokes the current source; `revokeEntitlementById` revokes the subscription entitlement after the source charge moves."
   ],
   "sources": [
     "https://core.telegram.org/bots/payments-stars",

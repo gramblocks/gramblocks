@@ -38,6 +38,120 @@ export function mismatchEventKey(chargeId) {
 }
 
 /**
+ * Charge IDs that already have a durable `refund:<chargeId>` ledger marker.
+ * Authorization reads use this to fail closed before revoke writes land.
+ *
+ * @param {typeof sdkDb} db
+ * @param {Array<string | null | undefined>} chargeIds
+ * @returns {Promise<Set<string>>}
+ */
+export async function loadRefundChargeIds(db, chargeIds) {
+  const ids = [];
+  const seen = new Set();
+  for (const id of chargeIds || []) {
+    if (typeof id !== 'string' || id.length === 0 || seen.has(id)) continue;
+    seen.add(id);
+    ids.push(id);
+  }
+  if (ids.length === 0) return new Set();
+
+  const rows = await db
+    .select()
+    .from(gbStarsLedger)
+    .where(and(inArray(gbStarsLedger.eventKey, ids.map(refundEventKey)), eq(gbStarsLedger.eventType, 'refund')))
+    .all();
+
+  return new Set(rows.map((row) => row.telegramPaymentChargeId).filter((id) => typeof id === 'string' && id.length > 0));
+}
+
+/**
+ * One bounded `getStarTransactions` read for an outgoing refund of a known charge.
+ * Does not page. A missing row means "not in this window", not "safe to refund again".
+ *
+ * @param {Object} params
+ * @param {string} params.telegramPaymentChargeId
+ * @param {number} params.telegramUserId
+ * @param {number} params.amountStars
+ * @param {number} [params.offset=0]
+ * @param {number} [params.limit=100]
+ * @param {typeof sdkApi} [params.api]
+ * @returns {Promise<{
+ *   found: boolean,
+ *   reason: 'official_refund' | 'not_in_window' | 'amount_mismatch',
+ *   checked: number,
+ *   offset: number,
+ *   limit: number,
+ *   transaction: Record<string, unknown> | null
+ * }>}
+ */
+export async function lookupOfficialStarRefund({
+  telegramPaymentChargeId,
+  telegramUserId,
+  amountStars,
+  offset = 0,
+  limit = 100,
+  api = sdkApi,
+}) {
+  if (typeof telegramPaymentChargeId !== 'string' || telegramPaymentChargeId.length === 0) {
+    throw new StarsOrderError('INVALID_CHARGE_ID', 'telegramPaymentChargeId is required');
+  }
+  if (!Number.isSafeInteger(telegramUserId) || telegramUserId <= 0) {
+    throw new StarsOrderError('INVALID_USER_ID', 'telegramUserId must be a positive safe integer');
+  }
+  if (!Number.isSafeInteger(amountStars) || amountStars < 1) {
+    throw new StarsOrderError('INVALID_AMOUNT', 'amountStars must be a positive integer');
+  }
+  if (!Number.isSafeInteger(offset) || offset < 0) {
+    throw new StarsOrderError('INVALID_OFFSET', 'offset must be a non-negative integer');
+  }
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+    throw new StarsOrderError('INVALID_LIMIT', 'limit must be an integer from 1 to 100');
+  }
+
+  const res = await api.getStarTransactions({ offset, limit });
+  const txs = Array.isArray(res?.transactions) ? res.transactions : [];
+
+  for (const tx of txs) {
+    if (!tx || tx.id !== telegramPaymentChargeId || !tx.receiver) continue;
+    const receiverUserId = tx.receiver.user?.id;
+    if (!Number.isSafeInteger(receiverUserId)) continue;
+    if (receiverUserId !== telegramUserId) {
+      throw new StarsOrderError(
+        'USER_MISMATCH',
+        'Official refund transaction belongs to a different Telegram user',
+      );
+    }
+    if (tx.amount !== amountStars) {
+      return {
+        found: false,
+        reason: 'amount_mismatch',
+        checked: txs.length,
+        offset,
+        limit,
+        transaction: null,
+      };
+    }
+    return {
+      found: true,
+      reason: 'official_refund',
+      checked: txs.length,
+      offset,
+      limit,
+      transaction: tx,
+    };
+  }
+
+  return {
+    found: false,
+    reason: 'not_in_window',
+    checked: txs.length,
+    offset,
+    limit,
+    transaction: null,
+  };
+}
+
+/**
  * @param {Record<string, unknown>} ledgerRow
  * @param {Record<string, unknown>} order
  * @returns {string | null} rejection reason, or null when the pending row may proceed

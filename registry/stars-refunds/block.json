@@ -3,15 +3,16 @@
   "name": "Stars refunds and reversal",
   "description": "Idempotent bot-initiated refundStarPayment execution, refunded_payment service message handling, and out-of-order reversal protection.",
   "category": "payments",
-  "version": "0.1.1",
-  "dependencies": ["stars-settlement-ledger", "stars-entitlements"],
+  "version": "0.1.2",
+  "dependencies": ["stars-settlement-ledger", "stars-entitlements", "stars-subscriptions", "stars-usage-metering"],
   "integration": [
     "Schema wiring: re-export `export { gbStarsRefunds } from './lib/gramblocks/stars_refunds_schema.js';` in `tgcloud/schema.js` and run `npx tgcloud migrate`.",
-    "Message handler wiring (`tgcloud/handlers/message.js`): `import { handleRefundedPayment } from '../lib/gramblocks/stars_refunds.js'; if (message.refunded_payment) { await handleRefundedPayment(message, { onRevoke: async (ctx) => { /* optional subscription or usage reversal — must be idempotent */ } }); }`.",
-    "Support refund wiring: call `await issueStarRefund({ telegramUserId, telegramPaymentChargeId, reason, onRevoke })` from an admin/support action. If `api.refundStarPayment` fails, the refund record stays `'failed'` so support can retry without prematurely revoking entitlements.",
+    "Message handler wiring (`tgcloud/handlers/message.js`): `import { handleRefundedPayment } from '../lib/gramblocks/stars_refunds.js'; if (message.refunded_payment) { await handleRefundedPayment(message, { onRevoke: async (ctx) => { /* optional extra reversal — subscription and usage effects already run */ } }); }`.",
+    "Support refund wiring: call `await issueStarRefund({ telegramUserId, telegramPaymentChargeId, reason, onRevoke })` from an admin/support action. A definite Bot API failure leaves `'failed'` and may be retried. A timeout or other ambiguous result leaves `'ambiguous'` and must not be retried.",
+    "Ambiguous recovery: after Bot API success is lost before SQLite, call `await recoverAmbiguousStarRefund({ telegramUserId, telegramPaymentChargeId, offset, limit })`. It completes local effects only from a durable refund marker or one bounded `getStarTransactions` window. It never calls `refundStarPayment`. A verified `refunded_payment` update is the other recovery path.",
     "Buyer resolution: `handleRefundedPayment` resolves the buyer from the matched local settlement/order + verified amount — never from `message.from` (often the bot for bot-initiated refunds).",
-    "Delayed & reordered event handling: writes `refund:<chargeId>` even if `successful_payment` arrives later (`superseded_by_refund`). Replays complete idempotent revoke effects after mid-write failure. Refunding a renewal charge does not mark the whole initial order refunded (charge match).",
-    "Support & reconciliation boundary: Telegram Stars refunds via `refundStarPayment` are full refunds keyed strictly by `(user_id, telegram_payment_charge_id)` and must match the original settling user."
+    "Refund policy: an initial subscription charge refund revokes the subscription and the entitlement even after renewal. A current-period charge refund does the same. An older renewal refund does not. The initial order is marked refunded only when the refunded charge is that order's accepted charge.",
+    "Support & reconciliation boundary: Telegram Stars refunds via `refundStarPayment` are full refunds keyed strictly by `(user_id, telegram_payment_charge_id)` and must match the original settling user. `onRevoke` cannot skip subscription or usage effects."
   ],
   "sources": [
     "https://core.telegram.org/bots/api#refundstarpayment",

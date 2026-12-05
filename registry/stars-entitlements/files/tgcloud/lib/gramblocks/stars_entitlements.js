@@ -5,7 +5,7 @@ import {
   assertTelegramUserId,
   defaultNowSeconds,
 } from './stars_orders.js';
-import { refundEventKey, settlementEventKey } from './stars_settlement.js';
+import { loadRefundChargeIds, refundEventKey, settlementEventKey } from './stars_settlement.js';
 import { gbStarsEntitlements } from './stars_entitlements_schema.js';
 
 export { gbStarsEntitlements };
@@ -31,6 +31,7 @@ function normalizeEntitlementRow(row) {
     telegramUserId: row.telegram_user_id,
     entitlementId: row.entitlement_id,
     sourceChargeId: row.source_charge_id,
+    rootChargeId: row.root_charge_id,
     sourceOrderId: row.source_order_id,
     status: row.status,
     grantedAt: row.granted_at,
@@ -42,12 +43,46 @@ function normalizeEntitlementRow(row) {
 }
 
 /**
- * Compute read-model entitlement projection with effective expiration state.
- * @param {Record<string, any>} row
+ * Deny access as soon as a refund marker exists for the charge that still
+ * authorizes the row: the current source, or the root (initial) charge that
+ * renewals must not leave behind.
+ *
+ * @param {Record<string, unknown>} projected
+ * @param {Set<string>} refundedIds
+ */
+function overlayRefundedEntitlement(projected, refundedIds) {
+  if (!projected) return projected;
+  const rootRefunded = Boolean(projected.rootChargeId) && refundedIds.has(projected.rootChargeId);
+  const sourceRefunded = Boolean(projected.sourceChargeId) && refundedIds.has(projected.sourceChargeId);
+  if (!rootRefunded && !sourceRefunded) return projected;
+  const initialOnly = rootRefunded && !sourceRefunded && projected.rootChargeId !== projected.sourceChargeId;
+  return {
+    ...projected,
+    isActive: false,
+    status: 'revoked',
+    revokeReason: projected.revokeReason ?? (initialOnly ? 'initial_charge_refunded' : 'charge_refunded'),
+  };
+}
+
+/**
+ * @param {typeof sdkDb} db
+ * @param {Record<string, unknown>[]} rows
  * @param {number} nowSec
  */
+async function projectEntitlementsFailClosed(db, rows, nowSec) {
+  const chargeIds = [];
+  for (const row of rows) {
+    const normalized = normalizeEntitlementRow(row);
+    if (!normalized) continue;
+    chargeIds.push(normalized.sourceChargeId, normalized.rootChargeId);
+  }
+  const refundedIds = await loadRefundChargeIds(db, chargeIds);
+  return rows.map((row) => overlayRefundedEntitlement(projectEntitlement(row, nowSec), refundedIds));
+}
+
 function projectEntitlement(row, nowSec) {
   const normalized = normalizeEntitlementRow(row);
+  if (!normalized) return null;
   const isExpired =
     normalized.expiresAt !== null &&
     normalized.expiresAt !== undefined &&
@@ -58,6 +93,7 @@ function projectEntitlement(row, nowSec) {
     telegramUserId: normalized.telegramUserId,
     entitlementId: normalized.entitlementId,
     sourceChargeId: normalized.sourceChargeId,
+    rootChargeId: normalized.rootChargeId,
     sourceOrderId: normalized.sourceOrderId,
     status: normalized.status === 'active' && isExpired ? 'expired' : normalized.status,
     isActive,
@@ -120,11 +156,11 @@ export async function grantEntitlement({
 
   const result = await db.run(
     `INSERT INTO "gb_stars_entitlements" (
-       "entitlement_key", "telegram_user_id", "entitlement_id", "source_charge_id", "source_order_id",
+       "entitlement_key", "telegram_user_id", "entitlement_id", "source_charge_id", "root_charge_id", "source_order_id",
        "status", "granted_at", "expires_at", "revoked_at", "revoke_reason", "updated_at"
      )
      SELECT
-       :key, :userId, :entitlementId, :sourceChargeId, :sourceOrderId,
+       :key, :userId, :entitlementId, :sourceChargeId, :sourceChargeId, :sourceOrderId,
        'active', :nowSec, :expiresAt, NULL, NULL, :nowSec
      WHERE EXISTS (
        SELECT 1 FROM "gb_stars_ledger"
@@ -153,6 +189,16 @@ export async function grantEntitlement({
            "gb_stars_entitlements"."expires_at" IS NOT NULL
            AND excluded."expires_at" >= "gb_stars_entitlements"."expires_at"
          )
+       )
+       AND NOT EXISTS (
+         SELECT 1 FROM "gb_stars_ledger"
+         WHERE "event_type" = 'refund'
+           AND "event_key" = 'refund:' || "gb_stars_entitlements"."root_charge_id"
+       )
+       AND NOT EXISTS (
+         SELECT 1 FROM "gb_stars_ledger"
+         WHERE "event_type" = 'refund'
+           AND "event_key" = 'refund:' || "gb_stars_entitlements"."source_charge_id"
        )
      RETURNING *`,
     {
@@ -224,10 +270,26 @@ export async function grantEntitlement({
     await db.get(`SELECT * FROM "gb_stars_entitlements" WHERE "entitlement_key" = :key`, { ':key': key }),
   );
 
+  if (!existing) {
+    throw new StarsOrderError(
+      'UNSETTLED_GRANT_FORBIDDEN',
+      `Cannot grant entitlement "${entitlementId}" without a matching settled ledger entry`,
+    );
+  }
+
+  const refundedIds = await loadRefundChargeIds(db, [existing.rootChargeId, existing.sourceChargeId]);
+  if (refundedIds.has(existing.rootChargeId) || refundedIds.has(existing.sourceChargeId)) {
+    throw new StarsOrderError(
+      'REFUNDED_CHARGE_CANNOT_GRANT',
+      `Cannot grant entitlement "${entitlementId}" after a refund of its initial or current charge`,
+    );
+  }
+
+  const [entitlement] = await projectEntitlementsFailClosed(db, [existing], nowSec);
   return {
     granted: false,
     duplicate: true,
-    entitlement: projectEntitlement(existing, nowSec),
+    entitlement,
   };
 }
 
@@ -272,6 +334,48 @@ export async function revokeEntitlementByCharge({
     .returning()
     .run();
 
+  return projectEntitlementsFailClosed(db, rows ?? [], nowSec);
+}
+
+/**
+ * Revoke the entitlement id a subscription still exposes after renewals replace
+ * `sourceChargeId`. Idempotent when the row is already revoked.
+ *
+ * @param {Object} params
+ * @param {number} params.telegramUserId
+ * @param {string} params.entitlementId
+ * @param {string} [params.reason='refunded']
+ * @param {() => number} [params.now]
+ * @param {typeof sdkDb} [params.db]
+ * @returns {Promise<Record<string, unknown>[]>}
+ */
+export async function revokeEntitlementById({
+  telegramUserId,
+  entitlementId,
+  reason = 'refunded',
+  now = defaultNowSeconds,
+  db = sdkDb,
+}) {
+  const userId = assertTelegramUserId(telegramUserId);
+  if (typeof entitlementId !== 'string' || entitlementId.length === 0) return [];
+  const nowSec = now();
+  const rows = await db
+    .update(gbStarsEntitlements)
+    .set({
+      status: 'revoked',
+      revokedAt: nowSec,
+      revokeReason: reason,
+      updatedAt: nowSec,
+    })
+    .where(
+      and(
+        eq(gbStarsEntitlements.entitlementKey, buildEntitlementKey(userId, entitlementId)),
+        eq(gbStarsEntitlements.status, 'active'),
+      ),
+    )
+    .returning()
+    .run();
+
   return (rows ?? []).map((r) => projectEntitlement(r, nowSec));
 }
 
@@ -298,7 +402,9 @@ export async function getEntitlement({
     .from(gbStarsEntitlements)
     .where(eq(gbStarsEntitlements.entitlementKey, buildEntitlementKey(userId, entitlementId)))
     .get();
-  return row ? projectEntitlement(row, now()) : null;
+  if (!row) return null;
+  const [projected] = await projectEntitlementsFailClosed(db, [row], now());
+  return projected;
 }
 
 /**
@@ -324,7 +430,7 @@ export async function listUserEntitlements({
     .orderBy(desc(gbStarsEntitlements.updatedAt))
     .all();
 
-  return rows.map((r) => projectEntitlement(r, nowSec));
+  return projectEntitlementsFailClosed(db, rows, nowSec);
 }
 
 /**

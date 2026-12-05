@@ -3,14 +3,14 @@
   "name": "Stars account usage metering",
   "description": "Account-level Stars credit packs backed by settled ledger charges, atomic conditional debits, and refund clawback accounting.",
   "category": "payments",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "dependencies": ["stars-settlement-ledger"],
   "integration": [
     "Schema wiring: re-export `export { gbStarsCreditEntries } from './lib/gramblocks/stars_usage_schema.js';` in `tgcloud/schema.js` and run `npx tgcloud migrate`.",
     "Settlement top-up wiring: inside `handleSuccessfulPayment`'s `onSettle`, call `await creditUsageFromSettlement({ telegramUserId: ctx.telegramUserId, sourceChargeId: ctx.telegramPaymentChargeId, units: item.units });`.",
     "Metered consumption wiring: call `await consumeUsageUnits({ telegramUserId, units: cost, requestId })` before serving metered AI/compute/API work; atomically appends a canonical `'applied'` or `'rejected'` snapshot row via `INSERT ... SELECT ... ON CONFLICT DO NOTHING RETURNING` so duplicate/rejected replays are idempotent and never overspend.",
     "Delayed & duplicate payment handling: `creditUsageFromSettlement` atomically validates a settled, non-refunded `settlement:<sourceChargeId>` row and settled `gb_stars_orders` row inside its single append-only `INSERT ... SELECT`, preventing double-credits across races or crashes.",
-    "Support & reconciliation boundary: wire `reverseUsageForRefund` into `stars-refunds`'s `onRevoke`. Validates the applied top-up and scoped `refund:<sourceChargeId>` in `gb_stars_ledger` inside one atomic append-only write, clamping balance at zero and recording exact `unrecoveredUnits`."
+    "Support & reconciliation boundary: `stars-refunds` calls `reverseUsageForRefund` after any caller `onRevoke`, so a missing callback still claws credits back. The reversal itself refuses to run until `refund:<sourceChargeId>` is durable, clamps balance at zero, and records exact `unrecoveredUnits`."
   ],
   "sources": [
     "https://core.telegram.org/bots/payments-stars",
