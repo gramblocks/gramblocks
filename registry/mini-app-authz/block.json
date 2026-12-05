@@ -1,0 +1,20 @@
+{
+  "id": "mini-app-authz",
+  "name": "Mini App user authorization",
+  "description": "Fail-closed helpers that authorize endpoint work from ctx.initData.user and enforce user-owned resource access.",
+  "category": "mini-app",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Copy tgcloud/lib/gramblocks/mini-app-authz.js into the project.",
+    "At the top of user-scoped endpoints: import { requireInitUser, assertResourceOwner } from '../lib/gramblocks/mini-app-authz.js'; import { EndpointError } from 'sdk'; const user = requireInitUser(ctx, EndpointError);",
+    "Before mutating a row: assertResourceOwner({ actorId: user.id, ownerId: row.userId, EndpointError }); never trust a client-supplied userId over ctx.initData.user.id.",
+    "Browser initDataUnsafe must not grant server authority — keep authorization in endpoints."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/serverless#endpoints",
+    "https://core.telegram.org/bots/webapps#webappinitdata",
+    "https://core.telegram.org/bots/webapps#webappuser"
+  ],
+  "verification": ["local", "emulation"]
+}

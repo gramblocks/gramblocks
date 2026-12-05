@@ -1,0 +1,21 @@
+{
+  "id": "mini-app-theme-viewport",
+  "name": "Mini App theme and viewport",
+  "description": "Binds themeParams, viewport, and safe-area CSS variables with disposable event listeners for themeChanged, viewportChanged, and safe-area events.",
+  "category": "mini-app",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Copy gramblocks-web/mini-app-theme-viewport.js into the Mini App source tree.",
+    "After loading telegram-web-app.js: import { bindThemeViewport } from './gramblocks-web/mini-app-theme-viewport.js'; const session = bindThemeViewport(Telegram.WebApp, { root: document.documentElement }); Telegram.WebApp.ready(); Telegram.WebApp.expand();",
+    "Style with var(--tg-theme-bg-color), var(--tg-viewport-stable-height), var(--tg-safe-area-inset-*), and var(--tg-content-safe-area-inset-*).",
+    "Call session.dispose() when tearing down a long-lived SPA route that owned the listeners."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/webapps#themeparams",
+    "https://core.telegram.org/bots/webapps#safeareainset",
+    "https://core.telegram.org/bots/webapps#contentsafeareainset",
+    "https://core.telegram.org/bots/webapps#events-available-for-mini-apps"
+  ],
+  "verification": ["local", "emulation"]
+}

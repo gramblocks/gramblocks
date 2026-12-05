@@ -1,0 +1,20 @@
+{
+  "id": "mini-app-start-param",
+  "name": "Mini App startapp attribution",
+  "description": "Parses start_param / tgWebAppStartParam deep-link payloads into structured attribution without trusting them for authorization.",
+  "category": "mini-app",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Copy gramblocks-web/mini-app-start-param.js into the Mini App and optionally tgcloud/lib/gramblocks/mini-app-start-param.js for endpoints.",
+    "On boot: const attr = resolveStartAttribution({ initDataUnsafe: Telegram.WebApp.initDataUnsafe, search: location.search }); route UI from attr.payload; persist attr.raw for analytics.",
+    "In endpoints that need the launch payload: parseStartParam(ctx.initData?.start_param) — still authorize with ctx.initData.user, never with referral ids alone.",
+    "Deep links: https://t.me/botusername?startapp=<payload> or startattach for attachment-menu bots."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/webapps#direct-link-mini-apps",
+    "https://core.telegram.org/bots/webapps#webappinitdata",
+    "https://core.telegram.org/api/links#direct-mini-app-links"
+  ],
+  "verification": ["local", "emulation"]
+}

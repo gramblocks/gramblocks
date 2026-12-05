@@ -1,0 +1,19 @@
+{
+  "id": "mini-app-rpc",
+  "name": "Mini App serverless RPC",
+  "description": "Bounded-input Serverless.call client and endpoint wrapper that maps EndpointError into structured client errors.",
+  "category": "mini-app",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Copy gramblocks-web/mini-app-rpc.js into the Mini App source tree and import { callEndpoint } from it.",
+    "Copy tgcloud/lib/gramblocks/mini-app-rpc.js into the project.",
+    "In an endpoint: import { createRpcHandler } from '../lib/gramblocks/mini-app-rpc.js'; import { EndpointError } from 'sdk'; export default createRpcHandler({ EndpointError, rules: { allowKeys: ['lang'], maxStringLength: 32 }, handler: async (input, ctx) => ({ userId: ctx.initData.user.id, lang: input.lang || 'en' }) }).",
+    "From the Mini App: const result = await callEndpoint(Telegram.WebApp, 'getProfile', { lang: 'en' }); catch RpcCallError and branch on error.type / error.parameters.code."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/webapps#serverless",
+    "https://core.telegram.org/bots/serverless#endpoints"
+  ],
+  "verification": ["local", "emulation"]
+}

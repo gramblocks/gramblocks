@@ -1,0 +1,20 @@
+{
+  "id": "mini-app-invoice",
+  "name": "Mini App invoice client",
+  "description": "openInvoice UX that treats paid/pending/cancelled/failed as advisory and refreshes server entitlements instead of granting access from the client status.",
+  "category": "mini-app",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Copy gramblocks-web/mini-app-invoice.js into the Mini App source tree.",
+    "const client = createInvoiceClient({ webApp: Telegram.WebApp, refreshEntitlements: () => callEndpoint(Telegram.WebApp, 'getEntitlements') });",
+    "After the user taps buy: const outcome = await client.openInvoice(invoiceUrl); use outcome.status only for UI copy; gate features on the refreshed entitlements payload from the server (successful_payment / Stars webhook handlers), never on status === 'paid' alone.",
+    "Do not put createInvoiceLink or payment confirmation logic in this browser module."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/webapps#initializing-mini-apps",
+    "https://core.telegram.org/bots/webapps#events-available-for-mini-apps",
+    "https://core.telegram.org/bots/api#successfulpayment"
+  ],
+  "verification": ["local", "emulation"]
+}

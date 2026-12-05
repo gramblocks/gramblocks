@@ -1,0 +1,19 @@
+{
+  "id": "mini-app-storage-queue",
+  "name": "Mini App storage queue",
+  "description": "Serial DeviceStorage / SecureStorage queue with retries so concurrent set/get callbacks do not interleave or drop writes.",
+  "category": "mini-app",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Copy gramblocks-web/mini-app-storage-queue.js into the Mini App source tree.",
+    "const device = createStorageQueue(Telegram.WebApp.DeviceStorage); await device.setItem('prefs', JSON.stringify(prefs));",
+    "For secrets (session tokens): const secure = createStorageQueue(Telegram.WebApp.SecureStorage, { maxItems: 10 }); never put private keys or payment credentials in DeviceStorage.",
+    "Dispose is unnecessary — the queue drains in-process; create one queue per storage backend at boot."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/webapps#devicestorage",
+    "https://core.telegram.org/bots/webapps#securestorage"
+  ],
+  "verification": ["local", "emulation"]
+}
