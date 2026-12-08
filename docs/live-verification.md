@@ -22,7 +22,7 @@ The following example uses a POSIX shell. Set `GRAMBLOCKS_LIVE_USER_ID` to the n
 npm run test:live-smoke
 fixture_dir="$(npm run --silent prepare:live -- --schema-mode additive --allowlist "$GRAMBLOCKS_LIVE_USER_ID")"
 cd "$fixture_dir"
-tgcloud() { npm exec --yes --package=@tgcloud/cli@0.2.0 -- tgcloud "$@"; }
+tgcloud() { npm exec --yes --package=@tgcloud/cli@0.3.0 -- tgcloud "$@"; }
 probe_ctx="{ initData: { user: { id: $GRAMBLOCKS_LIVE_USER_ID } } }"
 tgcloud status
 tgcloud push
@@ -45,7 +45,7 @@ tgcloud run endpoints/gramblocks_live_migration '{ action: "check" }' --ctx "$pr
 tgcloud migrate --dry-run
 ```
 
-The last probe reads the original marker and the full `totalExportCount` from the migrated database. The final dry run should propose zero changes. Compare the table and index names in the plans as well as the counts. Use the migration dry run against the deployed modular schema. The pinned CLI's `--local` mode sends only the local schema entry point. [Telegram Serverless migrations and CLI](https://core.telegram.org/bots/serverless/#migrate)
+The last probe reads the original marker and the full `totalExportCount` from the migrated database. The final dry run should propose zero changes. Compare the table and index names in the plans as well as the counts. Run the migration dry run against the deployed modular schema. [Telegram Serverless migrations and CLI](https://core.telegram.org/bots/serverless/#migrate)
 
 Open the hosted Mini App through the test bot. As the allowlisted account, confirm the authorized call and the denied cross-owner call. As the second account, expect `ALLOWLIST_DENIED`. Check that Telegram returns `UNAUTHORIZED` when the platform receives a call with missing or invalid init data. CLI `--ctx` supplies synthetic identity for server-side logic checks. Only actual `Serverless.call` exercises Telegram's verification. The fixture leaves the catalogue endpoints in `live/unwired-endpoints/` until each workflow is configured. [Telegram Serverless endpoints](https://core.telegram.org/bots/serverless/#endpoints)
 

@@ -4,7 +4,7 @@
  *
  * One row per (chat, user) join challenge. `event_id` is the caller-stable
  * Telegram update identifier used to keep duplicate join updates on one
- * challenge; `status` is awaiting | admitted | expired.
+ * challenge; `status` is awaiting | admitting | admitted | expired.
  */
 import { table, integer, text, uniqueIndex } from "sdk/db";
 

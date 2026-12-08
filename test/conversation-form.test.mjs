@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { describe, it, before, beforeEach } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { createSdkStyleDb, installDataBlockTables } from "./helpers/data-sqlite.mjs";
+import { createSdkStyleDb, installBlockSchemas } from "./helpers/data-sqlite.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -116,9 +116,9 @@ before(async () => {
   });
 });
 
-beforeEach(() => {
+beforeEach(async () => {
   env.db = createSdkStyleDb();
-  installDataBlockTables(env.db);
+  await installBlockSchemas(env.db, "optimistic-session");
   env.now = 1_700_000_000_000;
   calls.length = 0;
 });

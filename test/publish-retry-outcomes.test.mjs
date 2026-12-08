@@ -11,7 +11,7 @@ import { DatabaseSync } from "node:sqlite";
 import { before, beforeEach, describe, it } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { createSdkStyleDb, installDataBlockTables } from "./helpers/data-sqlite.mjs";
+import { createSdkStyleDb, installBlockSchemas, statementReturnsRows } from "./helpers/data-sqlite.mjs";
 import {
   claimDueBotApiRetries,
   classifyBotApiError,
@@ -560,7 +560,7 @@ function createEditorialHarness() {
         throw error;
       }
       const stmt = sqlite.prepare(text);
-      if (stmt.columns().length > 0) {
+      if (statementReturnsRows(stmt, text)) {
         const rows = stmt.all(...params).map((row) => ({ ...row }));
         return {
           rowsAffected: rows.length,
@@ -850,9 +850,9 @@ describe("bot-api-retry claim and payload validation", () => {
   /** @type {ReturnType<typeof createSdkStyleDb>} */
   let db;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     db = createSdkStyleDb();
-    installDataBlockTables(db);
+    await installBlockSchemas(db, "bot-api-retry");
   });
 
   it("classifies SDK BotApiError.code and rejects non-JSON params", async () => {

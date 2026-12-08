@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { test, before } from "node:test";
+import { createSdkStyleDb, installBlockSchemas } from "./helpers/data-sqlite.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const REGISTRY = join(ROOT, "registry");
@@ -425,7 +426,7 @@ test("join-captcha refuses another user's button and admits the bound joiner on 
   const challenge = await mod.joinCaptcha.createJoinChallenge({ store, chatId: -1001, userId: 42, eventId: "update:9001" });
   assert.equal(challenge.ok, true);
 
-  const { data } = captcha.encode(mod.joinCaptcha.JOIN_CAPTCHA_ROUTE, "42");
+  const { callback_data: data } = mod.joinCaptcha.joinCaptchaPrompt(challenge.challenge).reply_markup.inline_keyboard[0][0];
   const queryFor = (id, userId) => ({
     id,
     from: { id: userId, is_bot: false, first_name: userId === 42 ? "Ada" : "Eve" },
@@ -442,11 +443,16 @@ test("join-captcha refuses another user's button and admits the bound joiner on 
   assert.equal(admitted.handled, true);
   assert.equal(admitted.result.admitted, true);
   assert.equal(calls.filter((c) => c.method === "restrictChatMember").length, 1);
-  assert.deepEqual(calls.find((c) => c.method === "restrictChatMember").params, {
-    chat_id: -1001,
-    user_id: 42,
-    permissions: { can_send_messages: true },
-  });
+  const { params } = calls.find((c) => c.method === "restrictChatMember");
+  assert.equal(params.chat_id, -1001);
+  assert.equal(params.user_id, 42);
+  assert.deepEqual(Object.keys(params.permissions).sort(), [
+    "can_add_web_page_previews", "can_change_info", "can_edit_tag", "can_invite_users", "can_manage_topics",
+    "can_pin_messages", "can_react_to_messages", "can_send_audios", "can_send_documents", "can_send_messages",
+    "can_send_other_messages", "can_send_photos", "can_send_polls", "can_send_video_notes", "can_send_videos",
+    "can_send_voice_notes",
+  ]);
+  assert.ok(Object.values(params.permissions).every((value) => value === true));
 
   const alreadyAdmitted = await captcha.handle(queryFor("cq3", 42));
   assert.equal(alreadyAdmitted.result.admitted, true);
@@ -548,6 +554,63 @@ test("join-captcha prompt encodes the bound single-use button", () => {
   const decoded = mod.callbackRouter.decodeCallbackData(button.callback_data);
   assert.deepEqual(decoded, { route: "join", payload: "42" });
   assert.equal(mod.callbackRouter.validateCallbackData(button.callback_data).ok, true);
+});
+
+test("join-captcha serializes SQLite admission and leaves an unknown outcome claimed", async () => {
+  const db = createSdkStyleDb();
+  await installBlockSchemas(db, "join-captcha");
+  const store = mod.joinCaptcha.createSqliteJoinCaptchaStore(db);
+  const subject = { chatId: -1001, userId: 42 };
+  const first = await Promise.all([store, mod.joinCaptcha.createSqliteJoinCaptchaStore(db)].map((workerStore) =>
+    mod.joinCaptcha.createJoinChallenge({ store: workerStore, ...subject, eventId: "update:1" })));
+  assert.equal(first.filter(({ created }) => created).length, 1);
+  assert.equal(first[0].challenge.id, first[1].challenge.id);
+
+  const { apiInjected, calls } = fakeApi({
+    getChatMember: async () => ({ status: "creator" }),
+    restrictChatMember: async () => { throw new Error("connection dropped"); },
+  });
+  const options = { store, ...subject, apiInjected, botUserId: 1, challengeId: first[0].challenge.id };
+  const results = await Promise.all([
+    mod.joinCaptcha.admitJoinChallenge(options),
+    mod.joinCaptcha.admitJoinChallenge({ ...options, store: mod.joinCaptcha.createSqliteJoinCaptchaStore(db) }),
+  ]);
+  assert.ok(results.every(({ admitted }) => !admitted));
+  assert.equal(calls.filter(({ method }) => method === "restrictChatMember").length, 1);
+  await store.clear(subject.chatId, subject.userId);
+  assert.equal((await store.get(subject.chatId, subject.userId)).status, "admitting");
+  assert.equal((await mod.joinCaptcha.admitJoinChallenge(options)).reason, "outcome_unknown");
+  assert.equal(calls.filter(({ method }) => method === "restrictChatMember").length, 1);
+});
+
+test("join-captcha denies a stale Telegram button and still admits a stored legacy challenge", async () => {
+  const { createJoinCaptcha, createJoinChallenge, createMemoryJoinCaptchaStore, joinCaptchaPrompt } = mod.joinCaptcha;
+  const store = createMemoryJoinCaptchaStore();
+  const { apiInjected, calls } = fakeApi({
+    getChatMember: async () => ({ status: "creator" }),
+    restrictChatMember: async () => true,
+    answerCallbackQuery: async () => true,
+  });
+  const captcha = createJoinCaptcha({ apiInjected, store, botUserId: 1 });
+  const subject = { chatId: -1001, userId: 42 };
+  const callback = (challenge) => ({
+    id: "test-callback",
+    from: { id: subject.userId },
+    message: { chat: { id: subject.chatId } },
+    data: joinCaptchaPrompt(challenge).reply_markup.inline_keyboard[0][0].callback_data,
+  });
+  const old = await createJoinChallenge({ store, ...subject, eventId: "update:1", now: 1 });
+  const replay = await createJoinChallenge({ store, ...subject, eventId: "update:1", now: Date.now() });
+  assert.equal(replay.created, false);
+  const current = await createJoinChallenge({ store, ...subject, eventId: "update:2" });
+  assert.equal(current.created, true);
+  assert.equal((await captcha.handle(callback(old.challenge))).result.reason, "stale_challenge");
+  assert.equal((await captcha.handle(callback(subject))).result.reason, "stale_challenge");
+  assert.equal(calls.some(({ method }) => method === "restrictChatMember"), false);
+
+  assert.equal((await captcha.handle(callback(current.challenge))).result.admitted, true);
+  await store.save(subject.chatId, subject.userId, { ...current.challenge, id: "-1001:42", status: "awaiting" });
+  assert.equal((await captcha.handle(callback(subject))).result.admitted, true);
 });
 
 // —— mod-locks ————————————————————————————————————————————————

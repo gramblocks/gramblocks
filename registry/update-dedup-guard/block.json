@@ -9,7 +9,7 @@
     "Copy tgcloud/lib/gramblocks/update-dedup-guard.js and update-dedup-guard-schema.js; re-export gbUpdateDedup and gbUpdateDedupWatermarks from tgcloud/schema.js and migrate.",
     "In an update handler such as tgcloud/handlers/message.js or tgcloud/handlers/callback_query.js, wrap work with guardUpdate({ db, update: ctx.update, owner, leaseMs: 30_000, handler }) or call claimUpdate / completeUpdate / releaseUpdate directly.",
     "Only one worker wins the claim for an update_id. Concurrent deliveries while the lease is active receive in_flight without running the handler. Expired or released claims can be recovered with an incremented fence token so stale owners cannot complete or release a reclaimed update.",
-    "Distinct out-of-order updates are tracked per update_id and still reach their handlers when above the compacted watermark. Use advanceWatermark({ db, watermark }) to retire and prune older completed rows; older watermarks are ignored so duplicates are never revived."
+    "Use advanceWatermark({ db, scope, watermark }) only when the caller knows every lower ID in that Telegram update sequence can be retired. A bot can receive a new random update ID after a week without updates. Use a fresh scope for a confirmed sequence reset and keep the prior scope for in-flight work."
   ],
   "sources": [
     "https://core.telegram.org/bots/serverless",

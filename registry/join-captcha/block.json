@@ -3,13 +3,13 @@
   "name": "Join captcha",
   "description": "One join challenge per member with a single bound answer button; admission requires a successful restrictChatMember call.",
   "category": "community",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "dependencies": ["admin-acl", "callback-router"],
   "integration": [
-    "Copy tgcloud/lib/gramblocks/admin-acl.js, callback-router.js, join-captcha.js and join-captcha-schema.js into the project.",
-    "Before gated group features run createJoinChallenge({ store, chatId, userId, eventId }) and send joinCaptchaPrompt with the encoded button to the joiner.",
-    "In handlers/callback_query.js create the captcha router with createJoinCaptcha({ apiInjected, store, botUserId }) and register it for the join route; the router refuses buttons from other users.",
-    "Admit the joiner only when the captcha answer resolves ok with admitted true; on restrictChatMember failure never treat the user as admitted."
+    "Re-export gbJoinCaptchas from join-captcha-schema.js in tgcloud/schema.js and review the migration. Use createSqliteJoinCaptchaStore(db) in the deployed bot. Custom stores need atomic compareAndSwap(previous, next).",
+    "For joins in a supergroup, use createJoinChallenge({ store, chatId, userId, eventId }) with a stable event ID unique to the member and join, for example updateId:userId. Apply only a captcha-owned restriction. Send joinCaptchaPrompt(result.challenge) when the result is newly created. Clear the challenge on a confirmed departure so a later join can get a fresh button.",
+    "Route the join callback in handlers/callback_query.js through createJoinCaptcha({ apiInjected, store, botUserId }). Pass the full challenge record to joinCaptchaPrompt when upgrading from 0.1.0. Existing buttons remain valid only for their legacy challenge row.",
+    "Treat the joiner as admitted only on admitted: true. The block lifts the member-specific restriction, so keep unrelated moderation restrictions outside this workflow. If a row stays admitting, verify the member's status with Telegram and reconcile that row with compareAndSwap before another attempt."
   ],
   "sources": [
     "https://core.telegram.org/bots/api#restrictChatMember",

@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { before, beforeEach, describe, it } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { createSdkStyleDb } from "./helpers/data-sqlite.mjs";
+import { createSdkStyleDb, installBlockSchemas } from "./helpers/data-sqlite.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const REGISTRY = join(ROOT, "registry");
@@ -32,40 +32,6 @@ function assembleInstallLayout() {
   return { dir, lib };
 }
 
-const DDL = `
-CREATE TABLE gb_idempotency (
-  scope TEXT NOT NULL,
-  idem_key TEXT NOT NULL,
-  status TEXT NOT NULL,
-  lease_owner TEXT,
-  lease_expires_at INTEGER,
-  result_json TEXT,
-  created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL,
-  PRIMARY KEY (scope, idem_key)
-);
-
-CREATE TABLE gb_start_deep_links (
-  token TEXT PRIMARY KEY NOT NULL,
-  workflow TEXT NOT NULL,
-  payload_json TEXT NOT NULL,
-  single_use INTEGER NOT NULL DEFAULT 1,
-  status TEXT NOT NULL DEFAULT 'active',
-  target_user_id INTEGER,
-  created_by_user_id INTEGER,
-  use_count INTEGER NOT NULL DEFAULT 0,
-  max_uses INTEGER,
-  expires_at INTEGER,
-  consumed_at INTEGER,
-  consumed_by_user_id INTEGER,
-  revoked_at INTEGER,
-  created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
-);
-CREATE INDEX idx_gb_start_deep_links_workflow ON gb_start_deep_links (workflow, status, created_at);
-CREATE INDEX idx_gb_start_deep_links_expires ON gb_start_deep_links (expires_at);
-`;
-
 /** @type {string} */
 let tempDir;
 /** @type {typeof import("../registry/start-deep-link/files/tgcloud/lib/gramblocks/start-deep-link.js")} */
@@ -86,9 +52,9 @@ before(async () => {
   );
 });
 
-beforeEach(() => {
+beforeEach(async () => {
   db = createSdkStyleDb();
-  db.exec(DDL);
+  await installBlockSchemas(db, "idempotency-lease", "start-deep-link");
 });
 
 describe("start-deep-link manifest, schema, and scope boundaries", () => {

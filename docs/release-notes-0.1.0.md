@@ -15,23 +15,23 @@ GramBlocks is an independent, MIT-licensed source block registry and CLI for **T
   - Deterministic topological dependency resolution across the bundled snapshot (`dist/registry.json`).
   - SHA-256 file digest tracking in `.gramblocks-lock.json` and serialized project writes via `.gramblocks-install.lock`.
   - Symlink segment rejection on destination paths, no overwriting of modified/custom files, drift preservation on `update`, and zero automatic edits to existing `tgcloud/handlers/*` or `tgcloud/schema.js`.
-- **44 composable blocks (82 `.js` ESM files) across 6 categories**:
+- **56 composable blocks (105 `.js` ESM files) across 6 categories**:
   - **Payments (`8` blocks)**: `stars-catalog-orders`, `stars-checkout-bridge`, `stars-settlement-ledger`, `stars-entitlements`, `stars-subscriptions`, `stars-refunds`, `stars-channel-access`, and `stars-usage-metering` with `gb_*` schema fragments and idempotent/CAS state handling.
-  - **Bot (`8` blocks)**: `admin-acl`, `callback-router` (64-byte UTF-8 callback budget), `html-format`, `inline-menu`, `lead-intake`, `locale-catalog`, `media-group-collector`, and `media-intake`.
-  - **Community (`10` blocks)**: `editorial-queue`, `game-leaderboard`, `mod-blocklist`, `mod-locks`, `mod-report`, `poll-vote-tracker`, `referral-attribution`, `required-channel-join`, `subscriber-preferences`, and `support-desk`.
-  - **Mini App (`7` blocks)**: `mini-app-authz`, `mini-app-invoice`, `mini-app-rpc`, `mini-app-start-param`, `mini-app-storage-queue`, `mini-app-theme-viewport`, and `mini-app-ton-connect`.
-  - **Operations (`8` blocks)**: `booking-slots`, `bot-api-retry`, `idempotency-lease`, `operator-publish`, `outbound-json-client`, `outbox-lease`, `persistent-rate-limit`, and `usage-quota`.
-  - **Data (`3` blocks)**: `operation-journal`, `optimistic-session`, and `user-data-retention`.
+  - **Bot (`12` blocks)**. Callback and command routing, inline menus, forms, deep links, membership tracking, localization, lead intake, and media handling.
+  - **Community (`13` blocks)**. Moderation, join challenges and requests, progressive warnings, support desk, editorial review, referrals, polls, preferences, and leaderboards.
+  - **Mini App (`8` blocks)**. Launch context, ownership checks, invoice feedback, RPC, attribution, storage, theme and viewport, and TON Connect wallet sessions.
+  - **Operations (`11` blocks)**. Booking, publishing, outbound HTTP, retries, update deduplication, delivery suppression, outbox leases and dead-letter handling, rate limits, and quotas.
+  - **Data (`4` blocks)**. An operation journal, optimistic sessions, user-data retention, and an expiring SQLite key-value store.
 - **Static catalogue site (`site/build.mjs` -> `dist/site/`)**: Zero-dependency static HTML/CSS/JS site with relative subpath-safe links, embedded `registry.json` parity, lazy per-block source viewer, dependency/file-ownership resolver, and an interactive `callback-router` payload encoder.
 
 ### Current verification status and limitations
 
 - **Verified (`local` & `emulation`)**:
   - `npm test` covers manifest/digest reproducibility, CLI install/update/drift/symlink safety, full-catalogue installation and restricted V8 module-boundary import checks (`sdk`, `sdk/db`, `sdk/api`, `sdk/fetch`, no Node globals), SQLite concurrency/CAS/idempotency tests, and adverse Stars payment/refund/usage tests using SDK-shaped substitutes.
-  - Evidence coverage in the 44-block snapshot: `local` (`44/44` blocks) and `emulation` (`41/44` blocks).
-  - Offline candidate validation (`node scripts/release-check.mjs`): verifies private tarball packing (`gramblocks-cli-0.1.0.tgz`), offline tarball install into an isolated `tgcloud` fixture, snapshot/website parity across `46` generated pages, relative subpath refs, and brand/font assets.
+  - The snapshot records `local` evidence for 56 blocks and `emulation` evidence for 47.
+  - Offline candidate validation (`node scripts/release-check.mjs`): verifies private tarball packing (`gramblocks-cli-0.1.0.tgz`), offline tarball install into an isolated `tgcloud` fixture, snapshot/website parity across `58` generated pages, relative subpath refs, and brand/font assets.
 - **Not yet verified (`live`)**:
-  - `live` tier coverage is currently **`0/44` blocks**. Live execution against Telegram Serverless (`npm run test:live-smoke` with a dedicated `TGCLOUD_TOKEN`), real Mini App `initData` sessions, and live Telegram Stars checkout/settlement/refund flows have not yet been executed against a dedicated live bot.
+  - `live` tier coverage is currently **`0/56` blocks**. Live execution against Telegram Serverless (`npm run test:live-smoke` with a dedicated `TGCLOUD_TOKEN`), real Mini App `initData` sessions, and live Telegram Stars checkout/settlement/refund flows have not yet been executed against a dedicated live bot.
 
 ---
 
@@ -45,9 +45,9 @@ GramBlocks is an independent, MIT-licensed source block registry and CLI for **T
 >
 > Instead of adding a framework dependency, `gramblocks add <block>` copies plain ESM `.js` modules (`tgcloud/lib/gramblocks/`, `tgcloud/endpoints/`, `gramblocks-web/`) into your project, tracks upstream SHA-256 digests in `.gramblocks-lock.json`, and leaves your existing handlers and `tgcloud/schema.js` untouched.
 >
-> `0.1.0` includes 44 blocks (82 files) across Bot, Community, Mini App, Data, Operations, and 8 first-class Telegram Stars payment blocks (orders, checkout bridge, settlement ledger, entitlements, subscriptions, refunds, channel access, and atomic usage metering).
+> `0.1.0` includes 56 blocks (105 files) across Bot, Community, Mini App, Data, Operations, and 8 first-class Telegram Stars payment blocks (orders, checkout bridge, settlement ledger, entitlements, subscriptions, refunds, channel access, and atomic usage metering).
 >
-> **Verification scope:** All 44 blocks pass local Node/SQLite behavior and restricted V8 module-boundary checks (41 also exercised against SDK/Bot API emulation); live Telegram Serverless runtime execution and real Stars transactions are not yet live-verified in `0.1.0`—run `npm run test:live-smoke` and test on a dedicated bot before production use.
+> The catalogue passes local checks, and 47 blocks have emulation coverage. Live runtime and Stars checks require a dedicated Telegram bot.
 
 ### Technical overview (developer forum / Show-style summary)
 
@@ -58,11 +58,11 @@ GramBlocks is an independent, MIT-licensed source block registry and CLI for **T
 > **How it works**
 > - **Plain ESM, zero runtime deps:** Every block ships as `.js` ESM modules restricted to Telegram's `sdk` imports and relative intra-block imports. No build step or runtime package is added to your deployed bot.
 > - **Opt-in wiring:** `gramblocks add` resolves dependencies deterministically, writes only to owned paths (`tgcloud/lib/gramblocks/**`, `tgcloud/endpoints/gramblocks_*.js`, `gramblocks-web/**`), and refuses to overwrite modified files. You manually wire handlers and re-export `gb_*` table fragments in `tgcloud/schema.js`.
-> - **44 blocks across 6 categories:** Includes callback routing within Telegram's 64-byte UTF-8 `callback_data` limit, moderation/support-desk topic workflows, Mini App `initData` auth & TON Connect session helpers, SQLite concurrency primitives (CAS sessions, outbox/idempotency leases, rate limits), and 8 Telegram Stars payment blocks.
+> - **56 blocks across six categories.** Includes callback routing within Telegram's 64-byte UTF-8 `callback_data` limit, moderation/support-desk topic workflows, Mini App `initData` auth & TON Connect session helpers, SQLite concurrency primitives (CAS sessions, outbox/idempotency leases, rate limits), and 8 Telegram Stars payment blocks.
 > - **Same-snapshot CLI & static catalogue:** The static web catalogue and CLI consume the exact same SHA-256-indexed `registry.json` snapshot.
 >
 > **Verification & current limits**
-> - `local` (44/44) and `emulation` (41/44) coverage includes SQLite concurrency tests and restricted V8 import-boundary checks.
-> - **Important qualifier:** Live Telegram Serverless execution (`TGCLOUD_TOKEN` smoke check) and end-to-end live Stars payments/refunds have not yet been executed against a live Telegram bot (`live` tier: `0/44`). Treat `0.1.0` as locally verified source ready for staging/dedicated test-bot verification before taking live payments.
+> - `local` (56/56) and `emulation` (47/56) coverage includes SQLite concurrency tests and restricted V8 import-boundary checks.
+> - **Important qualifier:** Live Telegram Serverless execution (`TGCLOUD_TOKEN` smoke check) and end-to-end live Stars payments/refunds have not yet been executed against a live Telegram bot (`live` tier: `0/56`). Treat `0.1.0` as locally verified source ready for staging/dedicated test-bot verification before taking live payments.
 >
 > MIT licensed. Independent open-source project, unaffiliated with Telegram.

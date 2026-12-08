@@ -11,7 +11,7 @@ import { before, beforeEach, describe, it } from "node:test";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { createSdkStyleDb, installDataBlockTables } from "./helpers/data-sqlite.mjs";
+import { createSdkStyleDb, installBlockSchemas } from "./helpers/data-sqlite.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const REGISTRY = join(root, "registry");
@@ -137,10 +137,9 @@ function decide(db, apiInjected, overrides = {}) {
 /** @type {ReturnType<typeof createSdkStyleDb>} */
 let db;
 
-beforeEach(() => {
+beforeEach(async () => {
   db = createSdkStyleDb();
-  installDataBlockTables(db);
-  db.exec(schema.JOIN_REQUEST_QUEUE_DDL);
+  await installBlockSchemas(db, "idempotency-lease", "join-request-queue");
 });
 
 describe("join-request-queue manifest and schema", () => {

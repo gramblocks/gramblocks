@@ -166,8 +166,10 @@ export function normalizeChatMembership(myChatMember) {
  *
  * Ordering guarantees (enforced in a single SQLite statement):
  * - When both the stored row and the incoming update carry `updateId`, the
- *   update applies only if `updateId > last_update_id` and `date >= event_date`.
+ *   sequence takes precedence within the same Telegram update sequence.
  * - When either side has no `updateId`, the update applies only if `date > event_date`.
+ * - After at least a week without new bot updates, Telegram may choose a new
+ *   random update ID. A timestamp at least a week newer permits that rollover.
  *
  * @param {object} options
  * @param {SdkDb} options.db
@@ -241,7 +243,7 @@ export async function recordMyChatMember(options) {
      ) OR (
        (gb_chat_memberships.last_update_id IS NULL OR excluded.last_update_id IS NULL)
        AND excluded.event_date > gb_chat_memberships.event_date
-     )
+     ) OR excluded.event_date - gb_chat_memberships.event_date >= 7 * 24 * 60 * 60
      RETURNING *`,
     {
       ":chat_id": n.chatId,

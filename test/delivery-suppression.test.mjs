@@ -12,7 +12,7 @@ import { register } from "node:module";
 import { before, beforeEach, describe, it } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { createSdkStyleDb, installDataBlockTables } from "./helpers/data-sqlite.mjs";
+import { createSdkStyleDb, installBlockSchemas } from "./helpers/data-sqlite.mjs";
 import { enqueueOutbox, claimOutbox } from "../registry/outbox-lease/files/tgcloud/lib/gramblocks/outbox-lease.js";
 import { listDueBotApiRetries } from "../registry/bot-api-retry/files/tgcloud/lib/gramblocks/bot-api-retry.js";
 
@@ -58,9 +58,9 @@ before(async () => {
 /** @type {ReturnType<typeof createSdkStyleDb>} */
 let db;
 
-beforeEach(() => {
+beforeEach(async () => {
   db = createSdkStyleDb();
-  installDataBlockTables(db);
+  await installBlockSchemas(db, "delivery-suppression", "outbox-lease", "bot-api-retry");
 });
 
 describe("delivery-suppression schema", () => {

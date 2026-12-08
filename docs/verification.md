@@ -14,7 +14,7 @@
 
 ## Dedicated live smoke
 
-With a **CLI Access** token for a dedicated test bot supplied in `TGCLOUD_TOKEN`, run `npm run test:live-smoke`. It assembles the registry in a temporary project and uses `@tgcloud/cli@0.2.0` to load the library modules on Telegram, then reads `SELECT 1` from that bot's database. The test submits local source modules to Telegram for execution. Keep the token out of source, logs, and Git. [Telegram CLI authentication and run](https://core.telegram.org/bots/serverless/#authentication)
+With a **CLI Access** token for a dedicated test bot supplied in `TGCLOUD_TOKEN`, run `npm run test:live-smoke`. It assembles the registry in a temporary project and uses `@tgcloud/cli@0.3.0` to load the library modules on Telegram, then reads `SELECT 1` from that bot's database. The test submits local source modules to Telegram for execution. Keep the token out of source, logs, and Git. [Telegram CLI authentication and run](https://core.telegram.org/bots/serverless/#authentication)
 
 The smoke covers module resolution and a read-only SDK call. Test migrations, real Mini App authentication, and the actual Stars payment lifecycle on separate dedicated accounts or test infrastructure before claiming live compatibility for those workflows.
 
@@ -22,9 +22,13 @@ The [live verification runbook](live-verification.md) lists the exact access and
 
 ## Release controls
 
-The repository and local npm tarball use the same source. The package is marked `private` until publication is explicitly decided. `npm pack` creates a testable artifact without publishing. Check `npm pack --dry-run`, the Node 22 and 24 CI jobs, and the generated site before changing visibility or publishing a package. Set the package provenance and credentials in the release environment after the npm scope is confirmed. Keep test credentials out of deploy configuration.
+The repository and local npm tarball use the same source. The package is marked `private` until publication is explicitly decided. `npm pack` creates a testable artifact without publishing. Check `npm pack --dry-run`, the CI jobs for Node 22.15.0 and the latest Node 22 and 24 releases, and the generated site before changing visibility or publishing a package. Set the package provenance and credentials in the release environment after the npm scope is confirmed. Keep test credentials out of deploy configuration.
 
 Project source is MIT. Reused visual material is limited to Hanken Grotesk, distributed with the OFL notice in `site/assets/fonts/OFL.txt`. The SVG mark, wordmark, favicon, avatar, and social preview are original GramBlocks assets.
+
+## Current candidate
+
+The registry contains 56 blocks and 105 source files, with `local` evidence for all 56 and `emulation` evidence for 47. The offline release rehearsal installs the full packed catalogue twice, checks the 58 generated pages, and verifies subpath hosting. The additive fixture has 24 active block table exports and another 24 staged exports, plus a separate active migration sentinel. `@tgcloud/cli@0.3.0 status` recognized the fixture offline. Live Telegram execution, native Mini App authentication, migrations, and real Stars transactions require a dedicated bot and are pending. [Live verification runbook](live-verification.md)
 
 ## Founding build results
 

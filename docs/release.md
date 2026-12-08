@@ -27,10 +27,10 @@ npm run check:release
 Pass `--json` to `node scripts/release-check.mjs --json` for a machine-readable report. Every check runs locally with `npm_config_offline=true` and writes no external state:
 
 1. **Manifest and privacy guard**: Verifies `@gramblocks/cli` metadata, MIT `LICENSE`, `README.md`, zero runtime dependencies, and preserved `"private": true` in `package.json`.
-2. **Snapshot reproducibility**: Rebuilds `registry/` via `scripts/build-registry.mjs` and checks byte-for-byte parity with `dist/registry.json` (`44` blocks, `82` files).
+2. **Snapshot reproducibility**. Rebuilds `registry/` via `scripts/build-registry.mjs` and checks byte-for-byte parity with `dist/registry.json`. The report derives the block and file counts from the snapshot.
 3. **Private tarball validation**: Runs `npm pack --json --silent --pack-destination <tmp>`, inspects `tar -tf` entries against the allowlist (`bin/`, `lib/`, `dist/registry.json`, `LICENSE`, `README.md`, `package.json`), rejects leaked source/test/config paths, and verifies `package/dist/registry.json` inside the `.tgz` matches `dist/registry.json` byte-for-byte.
 4. **Isolated `tgcloud` fixture install**: Installs the packed `.tgz` via `npm install --offline --no-audit --no-fund --save-dev` into a temporary `tgcloud` project containing existing `tgcloud/handlers/message.js` and `tgcloud/schema.js`, runs `npx --no -- gramblocks --version`, `list --json`, `view`, `add --dry-run`, full-catalogue `add`, `status --json`, and idempotent repeat `add`.
-5. **Website and subpath consistency**. Builds the site into an isolated directory, checks the registry, embedded discovery data and source assets, and resolves relative links across the 46 pages. A second build verifies canonical URLs and social preview metadata with an HTTPS subpath.
+5. **Website and subpath consistency**. Builds the site into an isolated directory, checks the registry, embedded discovery data and source assets, and resolves relative links on every generated page. A second build verifies canonical URLs and social preview metadata with an HTTPS subpath.
 6. **Brand and social asset bytes**: Validates byte equality, PNG IHDR dimensions (`social-preview.png` `1200x630`, `avatar.png` `512x512`), static SVG structure (`favicon.svg`, `logo-mark.svg`, `logo-wordmark.svg`), and self-hosted Hanken Grotesk font files + `OFL.txt`.
 
 Complete the scoped [live verification runbook](live-verification.md) before requesting public release approval. Keep `TGCLOUD_TOKEN` in the test environment, outside the repository and release configuration.
@@ -41,7 +41,7 @@ Do not change repository visibility, enable release workflows, publish to npm, o
 
 ### 1. Candidate CI and verification gate
 
-- Confirm `.github/workflows/check.yml` passes on Node `22` and `24` (`npm ci --ignore-scripts`, `npm test`, `npm run build:site`, `npm pack --dry-run`).
+- Confirm `.github/workflows/check.yml` passes on the Node `22.15.0` minimum and the latest Node `22` and `24` releases (`npm ci --ignore-scripts`, `npm test`, `npm run build:site`, `npm pack --dry-run`).
 - Confirm `node scripts/release-check.mjs` exits `0`.
 - Confirm launch notes and site copy match the recorded live workflow results for this candidate, including the native Mini App and Stars paths.
 

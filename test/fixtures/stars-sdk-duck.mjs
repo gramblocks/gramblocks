@@ -1,5 +1,6 @@
 import { registerHooks } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
+import { statementReturnsRows } from '../helpers/data-sqlite.mjs';
 
 const TABLE_META = Symbol('tgcloud.table');
 const COLUMN_META = Symbol('tgcloud.column');
@@ -323,7 +324,7 @@ export function createSqliteDuckDb(sqliteDb = new DatabaseSync(':memory:')) {
     }
 
     // run — match platform { rows, rowsAffected, lastInsertRowid }
-    if (stmt.columns().length) {
+    if (statementReturnsRows(stmt, compiled.text)) {
       const rows = stmt.all(...bind).map((r) => ({ ...r }));
       afterWriteHook?.(compiled.text, bind);
       return {

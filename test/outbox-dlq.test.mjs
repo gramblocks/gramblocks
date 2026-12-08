@@ -6,7 +6,7 @@ import { after, beforeEach, describe, it } from "node:test";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { createSdkStyleDb } from "./helpers/data-sqlite.mjs";
+import { createSdkStyleDb, installBlockSchemas } from "./helpers/data-sqlite.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const registry = join(root, "registry");
@@ -48,50 +48,12 @@ const {
 } = await import(pathToFileURL(join(libDir, "outbox-dlq.js")).href);
 const { gbOutboxDlq } = await import(pathToFileURL(join(libDir, "outbox-dlq-schema.js")).href);
 
-const OUTBOX_AND_DLQ_DDL = `
-CREATE TABLE gb_outbox (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  topic TEXT NOT NULL,
-  payload_json TEXT NOT NULL,
-  status TEXT NOT NULL,
-  lease_owner TEXT,
-  lease_expires_at INTEGER,
-  fence INTEGER NOT NULL,
-  attempts INTEGER NOT NULL,
-  available_at INTEGER NOT NULL,
-  created_at INTEGER NOT NULL
-);
-CREATE INDEX idx_gb_outbox_claim ON gb_outbox (status, available_at, id);
-
-CREATE TABLE gb_outbox_dlq (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  outbox_id INTEGER NOT NULL,
-  topic TEXT NOT NULL,
-  payload_json TEXT NOT NULL,
-  status TEXT NOT NULL,
-  attempts INTEGER NOT NULL,
-  fence INTEGER NOT NULL,
-  reason TEXT NOT NULL,
-  last_error TEXT,
-  quarantined_by TEXT,
-  quarantined_at INTEGER NOT NULL,
-  requeued_at INTEGER,
-  requeued_by TEXT,
-  discarded_at INTEGER,
-  discarded_by TEXT,
-  outbox_created_at INTEGER NOT NULL
-);
-CREATE UNIQUE INDEX idx_gb_outbox_dlq_outbox_fence ON gb_outbox_dlq (outbox_id, fence);
-CREATE INDEX idx_gb_outbox_dlq_status ON gb_outbox_dlq (status, topic, quarantined_at, id);
-CREATE INDEX idx_gb_outbox_dlq_outbox_id ON gb_outbox_dlq (outbox_id, id);
-`;
-
 /** @type {ReturnType<typeof createSdkStyleDb>} */
 let db;
 
-beforeEach(() => {
+beforeEach(async () => {
   db = createSdkStyleDb();
-  db.exec(OUTBOX_AND_DLQ_DDL);
+  await installBlockSchemas(db, "outbox-lease", "outbox-dlq");
 });
 
 describe("outbox-dlq schema", () => {

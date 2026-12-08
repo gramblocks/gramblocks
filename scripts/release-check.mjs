@@ -25,17 +25,6 @@ const EXPECTED_TARBALL_ENTRIES = [
   'package/package.json',
 ]
 
-const FORBIDDEN_TARBALL_PREFIXES = [
-  'package/.git/',
-  'package/.github/',
-  'package/.tgcloud/',
-  'package/coverage/',
-  'package/node_modules/',
-  'package/registry/',
-  'package/site/',
-  'package/test/',
-]
-
 const EXPECTED_BRAND_ASSETS = [
   { name: 'avatar.png', kind: 'png', width: 512, height: 512 },
   { name: 'social-preview.png', kind: 'png', width: 1200, height: 630 },
@@ -206,10 +195,8 @@ async function validateTarball({ rootDir, pkg, packDir, snapshotBytes }) {
     assert.ok(tarEntries.includes(required), `Tarball missing required entry ${required}`)
   }
   for (const entry of tarEntries) {
-    for (const forbidden of FORBIDDEN_TARBALL_PREFIXES) {
-      assert.ok(!entry.startsWith(forbidden), `Tarball leaked forbidden entry ${entry}`)
-    }
-    assert.ok(!/(?:^|\/)\.env(?:\.|$)/.test(entry), `Tarball leaked env file ${entry}`)
+    const sourceFile = /^package\/(?:bin|lib)\/(?:[a-z\d][\w.-]*\/)*[a-z\d][\w.-]*\.js$/i.test(entry)
+    assert.ok(sourceFile || EXPECTED_TARBALL_ENTRIES.includes(entry), `Tarball contains unexpected entry ${entry}`)
   }
 
   const packedPkgRaw = execFileSync('tar', ['-xOf', tarballPath, 'package/package.json'], {

@@ -30,7 +30,7 @@ try {
   const env = { ...process.env, TGCLOUD_TOKEN: token }
   delete env.TG_CLOUD_API_URL
   delete env.TGCLOUD_BETA
-  const execution = spawnSync('npm', ['exec', '--yes', '--package=@tgcloud/cli@0.2.0', '--',
+  const execution = spawnSync('npm', ['exec', '--yes', '--package=@tgcloud/cli@0.3.0', '--',
     'tgcloud', 'run', 'endpoints/gramblocks_smoke'], { cwd: smoke, env, stdio: 'inherit', shell: process.platform === 'win32' })
   if (execution.error) throw execution.error
   process.exitCode = execution.status ?? 1

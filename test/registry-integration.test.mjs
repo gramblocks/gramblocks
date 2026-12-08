@@ -10,6 +10,7 @@ import { run } from '../lib/cli/index.js'
 import { indexSnapshot, resolveBlocks } from '../lib/registry.js'
 import { buildRegistry } from '../scripts/build-registry.mjs'
 import * as sdkDb from './helpers/sdk-db-mock.mjs'
+import { applyDeclaredSchema } from './helpers/data-sqlite.mjs'
 
 const snapshot = JSON.parse(await readFile(new URL('../dist/registry.json', import.meta.url), 'utf8'))
 const blocks = indexSnapshot(snapshot)
@@ -166,42 +167,3 @@ test('deployed modules load together with the Telegram import boundary and no No
   }
 
 })
-
-// Execute the declarations on local SQLite to catch duplicate names, illegal
-// column combinations and malformed indexes. Telegram's migrator is exercised separately.
-function applyDeclaredSchema(db, table) {
-  const quote = (identifier) => {
-    assert.match(identifier, /^[a-z][a-z0-9_]*$/i)
-    return `"${identifier}"`
-  }
-  const types = { integer: 'INTEGER', text: 'TEXT', real: 'REAL', blob: 'BLOB', boolean: 'INTEGER', json: 'TEXT' }
-  const fields = Object.values(table.__columns).map((column) => {
-    const type = types[column.type]
-    assert.ok(type)
-    const parts = [quote(column.name), type]
-    if (column.pk) parts.push('PRIMARY KEY')
-    if (column.pk?.autoIncrement) parts.push('AUTOINCREMENT')
-    if (column.notNullable) parts.push('NOT NULL')
-    if (column.isUnique) parts.push('UNIQUE')
-    if (column.defaultValue !== undefined) {
-      const value = column.defaultValue
-      assert.ok(typeof value === 'string' || Number.isSafeInteger(value), `unsupported default on ${column.name}`)
-      parts.push('DEFAULT', typeof value === 'string' ? `'${value.replaceAll("'", "''")}'` : String(value))
-    }
-    return parts.join(' ')
-  })
-  const indexes = []
-  for (const extra of Object.values(table.__extras)) {
-    if (extra.primaryKey) fields.push(`PRIMARY KEY (${extra.primaryKey.map(({ name }) => quote(name)).join(', ')})`)
-    else {
-      assert.ok(extra.name && extra.columns?.length, `unsupported extra on ${table.__table}`)
-      indexes.push(extra)
-    }
-  }
-  const name = quote(table.__table)
-  db.exec(`CREATE TABLE ${name} (${fields.join(', ')})`)
-  for (const index of indexes) {
-    const columns = index.columns.map(({ name }) => quote(name)).join(', ')
-    db.exec(`CREATE ${index.unique ? 'UNIQUE ' : ''}INDEX ${quote(index.name)} ON ${name} (${columns})`)
-  }
-}

@@ -5,7 +5,7 @@ import { describe, it, beforeEach } from "node:test";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { createSdkStyleDb, installDataBlockTables } from "./helpers/data-sqlite.mjs";
+import { createSdkStyleDb, installBlockSchemas } from "./helpers/data-sqlite.mjs";
 import { takeRateLimitToken, getRateLimitState } from "../registry/persistent-rate-limit/files/tgcloud/lib/gramblocks/persistent-rate-limit.js";
 import {
   beginIdempotencyLease,
@@ -58,9 +58,12 @@ register("./helpers/sdk-alias-loader.mjs", pathToFileURL(join(root, "test/")));
 /** @type {ReturnType<typeof createSdkStyleDb>} */
 let db;
 
-beforeEach(() => {
+beforeEach(async () => {
   db = createSdkStyleDb();
-  installDataBlockTables(db);
+  await installBlockSchemas(db,
+    "persistent-rate-limit", "idempotency-lease", "optimistic-session", "usage-quota", "outbox-lease",
+    "bot-api-retry", "operation-journal", "user-data-retention", "kv-ttl-store",
+  );
 });
 
 describe("sdk-style raw SQL API", () => {
@@ -319,6 +322,15 @@ describe("kv-ttl-store", () => {
     await setKvTtl({ db, scope: "beta", key, value: 2, ttlMs: 60_000, now: 0 });
     assert.deepEqual(await getKvTtl({ db, scope: "alpha", key, now: 1 }), { value: 1, expiresAt: 60_000 });
     assert.deepEqual(await getKvTtl({ db, scope: "beta", key, now: 1 }), { value: 2, expiresAt: 60_000 });
+  });
+
+  it("keeps a fresh write made between an expired lookup and cleanup", async () => {
+    const options = { db, scope: "cache", key: "item" };
+    await setKvTtl({ ...options, value: "expired", ttlMs: 10, now: 0 });
+    const cleanup = getKvTtl({ ...options, now: 20 });
+    await setKvTtl({ ...options, value: "fresh", ttlMs: 100, now: 20 });
+    assert.equal(await cleanup, null);
+    assert.deepEqual(await getKvTtl({ ...options, now: 21 }), { value: "fresh", expiresAt: 120 });
   });
 
   it("refreshes an expired entry on write and allows explicit delete", async () => {

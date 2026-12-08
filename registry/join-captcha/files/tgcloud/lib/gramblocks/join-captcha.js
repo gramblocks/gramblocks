@@ -8,16 +8,15 @@
  * router; buttons pressed by other users are refused before any admission
  * work runs.
  *
- * Admission requires a successful restrictChatMember call (the Bot API call
- * that lifts the anti-join spam restriction). A failed call leaves the
- * challenge awaiting and never marks the joiner as admitted.
+ * Admission requires a successful restrictChatMember call. An unknown
+ * result leaves the challenge claimed for operator reconciliation.
  *
  * Expiry is decided on a later update, never by a timer: every evaluation
  * compares the current time against the stored deadline.
  */
 
 import { checkAdminAccess, readBotApiError } from "./admin-acl.js";
-import { chatIdFromCallbackQuery, createCallbackRouter, encodeCallbackData } from "./callback-router.js";
+import { createCallbackRouter, encodeCallbackData } from "./callback-router.js";
 
 /** Callback route token for join captcha answers. */
 export const JOIN_CAPTCHA_ROUTE = "join";
@@ -26,7 +25,26 @@ export const JOIN_CAPTCHA_ROUTE = "join";
 export const DEFAULT_JOIN_CAPTCHA_TTL_SECONDS = 300;
 
 /** Lifecycle states of a join challenge. */
-export const JOIN_CAPTCHA_STATUSES = Object.freeze(["awaiting", "admitted", "expired"]);
+export const JOIN_CAPTCHA_STATUSES = Object.freeze(["awaiting", "admitting", "admitted", "expired"]);
+
+const LIFT_RESTRICTIONS = Object.freeze({
+  can_send_messages: true,
+  can_send_audios: true,
+  can_send_documents: true,
+  can_send_photos: true,
+  can_send_videos: true,
+  can_send_video_notes: true,
+  can_send_voice_notes: true,
+  can_send_polls: true,
+  can_send_other_messages: true,
+  can_add_web_page_previews: true,
+  can_react_to_messages: true,
+  can_edit_tag: true,
+  can_change_info: true,
+  can_invite_users: true,
+  can_pin_messages: true,
+  can_manage_topics: true,
+});
 
 /**
  * @typedef {object} JoinChallengeRecord
@@ -34,7 +52,7 @@ export const JOIN_CAPTCHA_STATUSES = Object.freeze(["awaiting", "admitted", "exp
  * @property {string | null} eventId
  * @property {number} chatId
  * @property {number} userId
- * @property {"awaiting" | "admitted" | "expired"} status
+ * @property {"awaiting" | "admitting" | "admitted" | "expired"} status
  * @property {number} createdAt
  * @property {number} expiresAt
  * @property {number} attempts
@@ -44,6 +62,7 @@ export const JOIN_CAPTCHA_STATUSES = Object.freeze(["awaiting", "admitted", "exp
  * @typedef {object} JoinChallengeStore
  * @property {(chatId: number, userId: number) => (JoinChallengeRecord | null) | Promise<JoinChallengeRecord | null>} get
  * @property {(chatId: number, userId: number, challenge: JoinChallengeRecord) => (JoinChallengeRecord | null) | Promise<JoinChallengeRecord | null>} save
+ * @property {(previous: JoinChallengeRecord | null, next: JoinChallengeRecord) => Promise<JoinChallengeRecord | null>} compareAndSwap Atomically save if the previous ID, status and attempts match, or insert when previous is null. Return null on conflict.
  * @property {(chatId: number, userId: number) => void | Promise<void>} clear
  */
 
@@ -75,12 +94,12 @@ export function buildJoinChallenge(options) {
     now = Date.now(),
     ttlSeconds = DEFAULT_JOIN_CAPTCHA_TTL_SECONDS,
   } = options || {};
-  if (!Number.isInteger(chatId)) return null;
-  if (!Number.isInteger(userId) || userId <= 0) return null;
-  const createdAt = Number.isFinite(now) ? now : Date.now();
+  if (!Number.isSafeInteger(chatId)) return null;
+  if (!Number.isSafeInteger(userId) || userId <= 0) return null;
+  const createdAt = Number.isSafeInteger(now) && now >= 0 ? now : Date.now();
   const ttl = Number.isFinite(ttlSeconds) && ttlSeconds > 0 ? ttlSeconds : DEFAULT_JOIN_CAPTCHA_TTL_SECONDS;
   return {
-    id: joinChallengeKey(chatId, userId),
+    id: `${userId}.${createdAt.toString(36)}.${Math.random().toString(36).slice(2) || "0"}`,
     eventId: typeof eventId === "string" && eventId.length > 0 ? eventId : null,
     chatId,
     userId,
@@ -96,11 +115,13 @@ export function buildJoinChallenge(options) {
  *
  * @param {object} options
  * @param {number} options.userId Joiner the button is bound to.
+ * @param {string} [options.id] ID returned by createJoinChallenge. Omit only for legacy challenges.
  * @returns {{ text: string, reply_markup: { inline_keyboard: Array<Array<{ text: string, callback_data: string }>> } }}
  */
 export function joinCaptchaPrompt(options) {
   const userId = options?.userId;
-  const data = encodeCallbackData(JOIN_CAPTCHA_ROUTE, String(userId));
+  const payload = options?.id?.startsWith(`${userId}.`) ? options.id : String(userId);
+  const data = encodeCallbackData(JOIN_CAPTCHA_ROUTE, payload);
   return {
     text: "This group requires a quick join verification. Tap the button to confirm your join.",
     reply_markup: {
@@ -125,31 +146,28 @@ export function joinCaptchaPrompt(options) {
  */
 export async function createJoinChallenge(options) {
   const { store, chatId, userId, eventId = null, now, ttlSeconds = DEFAULT_JOIN_CAPTCHA_TTL_SECONDS } = options || {};
-  if (!store || typeof store.get !== "function") {
+  if (typeof store?.get !== "function" || typeof store.compareAndSwap !== "function") {
     return { ok: false, challenge: null, created: false, reason: "missing_store" };
   }
-  if (!Number.isInteger(chatId)) {
+  if (!Number.isSafeInteger(chatId)) {
     return { ok: false, challenge: null, created: false, reason: "missing_chat_id" };
   }
-  if (!Number.isInteger(userId) || userId <= 0) {
+  if (!Number.isSafeInteger(userId) || userId <= 0) {
     return { ok: false, challenge: null, created: false, reason: "missing_user_id" };
-  }
-
-  const existing = await store.get(chatId, userId);
-  if (existing) {
-    if (existing.status === "awaiting" || existing.status === "admitted") {
-      return { ok: true, challenge: existing, created: false, replayed: true };
-    }
-    // An expired challenge is replaced by the next join decision.
-    await store.clear(chatId, userId);
   }
 
   const challenge = buildJoinChallenge({ chatId, userId, eventId, now, ttlSeconds });
-  if (!challenge) {
-    return { ok: false, challenge: null, created: false, reason: "missing_user_id" };
+  const existing = await store.get(chatId, userId);
+  if (existing && (existing.status === "admitted" || existing.status === "admitting"
+    || (eventId != null && eventId === existing.eventId)
+    || (existing.status === "awaiting" && challenge.createdAt < existing.expiresAt))) {
+    return { ok: true, challenge: existing, created: false, replayed: true };
   }
-  const saved = await store.save(chatId, userId, challenge);
-  return { ok: true, challenge: saved || challenge, created: true };
+  const saved = await store.compareAndSwap(existing, challenge);
+  if (saved) return { ok: true, challenge: saved, created: true };
+  const current = await store.get(chatId, userId);
+  if (current) return { ok: true, challenge: current, created: false, replayed: true };
+  return { ok: false, challenge: null, created: false, reason: "challenge_changed" };
 }
 
 /**
@@ -161,17 +179,18 @@ export async function createJoinChallenge(options) {
  * @param {number} options.chatId
  * @param {number} options.userId
  * @param {number} [options.now]
- * @returns {Promise<{ ok: boolean, status: "awaiting" | "admitted" | "expired" | "none", challenge: JoinChallengeRecord | null, reason?: string }>}
+ * @param {string} [options.challengeId] Expected challenge ID from the callback.
+ * @returns {Promise<{ ok: boolean, status: "awaiting" | "admitting" | "admitted" | "expired" | "none", challenge: JoinChallengeRecord | null, reason?: string }>}
  */
 export async function evaluateJoinChallenge(options) {
-  const { store, chatId, userId, now } = options || {};
-  if (!store || typeof store.get !== "function") {
+  const { store, chatId, userId, now, challengeId } = options || {};
+  if (typeof store?.get !== "function" || typeof store.compareAndSwap !== "function") {
     return { ok: false, status: "none", challenge: null, reason: "missing_store" };
   }
-  if (!Number.isInteger(chatId)) {
+  if (!Number.isSafeInteger(chatId)) {
     return { ok: false, status: "none", challenge: null, reason: "missing_chat_id" };
   }
-  if (!Number.isInteger(userId) || userId <= 0) {
+  if (!Number.isSafeInteger(userId) || userId <= 0) {
     return { ok: false, status: "none", challenge: null, reason: "missing_user_id" };
   }
 
@@ -179,18 +198,25 @@ export async function evaluateJoinChallenge(options) {
   if (!challenge) {
     return { ok: false, status: "none", challenge: null, reason: "no_challenge" };
   }
+  if (challengeId != null && challenge.id !== challengeId) {
+    return { ok: false, status: "none", challenge: null, reason: "stale_challenge" };
+  }
   if (challenge.status === "admitted") {
     return { ok: true, status: "admitted", challenge };
   }
   if (challenge.status === "expired") {
     return { ok: false, status: "expired", challenge, reason: "expired" };
   }
+  if (challenge.status !== "awaiting") {
+    return { ok: false, status: challenge.status, challenge, reason: "outcome_unknown" };
+  }
 
   const current = Number.isFinite(now) ? now : Date.now();
   if (current >= challenge.expiresAt) {
     const expired = { ...challenge, status: "expired" };
-    const saved = await store.save(chatId, userId, expired);
-    return { ok: false, status: "expired", challenge: saved || expired, reason: "expired" };
+    const saved = await store.compareAndSwap(challenge, expired);
+    if (!saved) return { ok: false, status: "none", challenge: null, reason: "challenge_changed" };
+    return { ok: false, status: "expired", challenge: saved, reason: "expired" };
   }
   return { ok: true, status: "awaiting", challenge };
 }
@@ -208,27 +234,29 @@ export async function evaluateJoinChallenge(options) {
  * @param {number} [options.actorUserId] Actor pressing the button; defaults to the joiner.
  * @param {number} options.botUserId Bot acting through admin-acl.
  * @param {number} [options.now]
+ * @param {string} [options.challengeId] Expected challenge ID from the callback.
  * @returns {Promise<{ ok: boolean, admitted: boolean, reason?: string, error_code?: number, challenge?: JoinChallengeRecord | null }>}
  */
 export async function admitJoinChallenge(options) {
-  const { apiInjected, store, chatId, userId, actorUserId, botUserId, now } = options || {};
+  const { apiInjected, store, chatId, userId, actorUserId, botUserId, now, challengeId } = options || {};
   if (typeof apiInjected !== "function") {
     return { ok: false, admitted: false, reason: "missing_api" };
   }
-  if (!store || typeof store.get !== "function") {
-    return { ok: false, admitted: false, reason: "missing_store" };
-  }
-  if (!Number.isInteger(chatId)) {
+  if (!Number.isSafeInteger(chatId)) {
     return { ok: false, admitted: false, reason: "missing_chat_id" };
   }
-  if (!Number.isInteger(userId) || userId <= 0) {
+  if (!Number.isSafeInteger(userId) || userId <= 0) {
     return { ok: false, admitted: false, reason: "missing_user_id" };
   }
-  if (!Number.isInteger(botUserId) || botUserId <= 0) {
+  if (!Number.isSafeInteger(botUserId) || botUserId <= 0) {
     return { ok: false, admitted: false, reason: "missing_bot_user_id" };
   }
 
-  const evaluated = await evaluateJoinChallenge({ store, chatId, userId, now });
+  if (actorUserId != null && actorUserId !== userId) {
+    return { ok: false, admitted: false, reason: "actor_mismatch" };
+  }
+
+  const evaluated = await evaluateJoinChallenge({ store, chatId, userId, now, challengeId });
   const { ok, status, challenge, reason } = evaluated;
   if (!ok) {
     return { ok: false, admitted: false, reason, challenge: challenge || null };
@@ -236,16 +264,6 @@ export async function admitJoinChallenge(options) {
   if (status === "admitted") {
     return { ok: true, admitted: true, challenge };
   }
-  if (status !== "awaiting" || !challenge) {
-    return { ok: false, admitted: false, reason: reason || "not_admissible", challenge: challenge || null };
-  }
-
-  const actor = actorUserId == null ? userId : actorUserId;
-  if (actor !== userId) {
-    // Another user's button is refused; the joiner never reaches the API call.
-    return { ok: false, admitted: false, reason: "actor_mismatch", challenge };
-  }
-
   const access = await checkAdminAccess({
     apiInjected,
     chatId,
@@ -256,21 +274,33 @@ export async function admitJoinChallenge(options) {
     return { ok: false, admitted: false, reason: access.reason || "admin_denied", error_code: access.error_code, challenge };
   }
 
+  if ((Number.isFinite(now) ? now : Date.now()) >= challenge.expiresAt) {
+    return { ok: false, admitted: false, reason: "expired", challenge };
+  }
+  const claimed = await store.compareAndSwap(challenge, {
+    ...challenge, status: "admitting", attempts: challenge.attempts + 1,
+  });
+  if (!claimed) return { ok: false, admitted: false, reason: "challenge_changed" };
+
+  let result;
   try {
-    await apiInjected("restrictChatMember", {
+    result = await apiInjected("restrictChatMember", {
       chat_id: chatId,
       user_id: userId,
-      permissions: { can_send_messages: true },
+      permissions: { ...LIFT_RESTRICTIONS },
     });
   } catch (error) {
     const parsed = readBotApiError(error, "restrictChatMember failed");
-    const attempts = challenge.attempts + 1;
-    const next = await store.save(chatId, userId, { ...challenge, attempts });
-    return { ok: false, admitted: false, reason: parsed.description, error_code: parsed.error_code, challenge: next || challenge };
+    if (parsed.error_code >= 400 && parsed.error_code < 500) {
+      const next = await store.compareAndSwap(claimed, { ...claimed, status: "awaiting" });
+      return { ok: false, admitted: false, reason: parsed.description, error_code: parsed.error_code, challenge: next };
+    }
+    return { ok: false, admitted: false, reason: "outcome_unknown", error_code: parsed.error_code, challenge: claimed };
   }
-
-  const admittedChallenge = await store.save(chatId, userId, { ...challenge, status: "admitted", attempts: challenge.attempts + 1 });
-  return { ok: true, admitted: true, challenge: admittedChallenge || { ...challenge, status: "admitted" } };
+  if (result !== true) return { ok: false, admitted: false, reason: "outcome_unknown", challenge: claimed };
+  const admitted = await store.compareAndSwap(claimed, { ...claimed, status: "admitted" });
+  if (!admitted) return { ok: false, admitted: false, reason: "challenge_changed" };
+  return { ok: true, admitted: true, challenge: admitted };
 }
 
 /**
@@ -290,14 +320,15 @@ export function createJoinCaptcha(options) {
   router.register({
     name: JOIN_CAPTCHA_ROUTE,
     resolveBinding: ({ payload }) => {
-      const userId = Number(payload);
-      if (!Number.isInteger(userId) || userId <= 0) {
+      const match = /^([1-9]\d*)(?:\.[a-z0-9]+\.[a-z0-9]+)?$/.exec(payload);
+      const userId = Number(match?.[1]);
+      if (!Number.isSafeInteger(userId)) {
         return null;
       }
       return { userId };
     },
     handler: async (ctx) => {
-      const chatId = typeof ctx.chatId === "number" ? ctx.chatId : chatIdFromCallbackQuery(ctx.query);
+      const chatId = ctx.chatId;
       const decision = await admitJoinChallenge({
         apiInjected,
         store,
@@ -305,13 +336,16 @@ export function createJoinCaptcha(options) {
         userId: ctx.userId,
         actorUserId: ctx.userId,
         botUserId,
-        now: Date.now(),
+        challengeId: ctx.payload.includes(".") ? ctx.payload : joinChallengeKey(chatId, ctx.userId),
       });
       if (decision.ok && decision.admitted) {
         await ctx.answer("Verification passed").catch(() => {});
         return { ok: true, admitted: true };
       }
-      await ctx.answer("Join verification failed. Please try again.", true).catch(() => {});
+      const message = decision.reason === "outcome_unknown"
+        ? "Verification is pending. Contact a moderator if it stays pending."
+        : "Join verification failed.";
+      await ctx.answer(message, true).catch(() => {});
       return { ok: false, reason: decision.reason, admitted: false };
     },
   });
@@ -336,8 +370,17 @@ export function createMemoryJoinCaptchaStore() {
       challenges.set(joinChallengeKey(chatId, userId), next);
       return { ...next };
     },
+    async compareAndSwap(previous, next) {
+      const key = joinChallengeKey(next.chatId, next.userId);
+      const current = challenges.get(key);
+      if (previous ? current?.id !== previous.id || current.status !== previous.status
+        || current.attempts !== previous.attempts : current != null) return null;
+      challenges.set(key, { ...next });
+      return { ...next };
+    },
     async clear(chatId, userId) {
-      challenges.delete(joinChallengeKey(chatId, userId));
+      const key = joinChallengeKey(chatId, userId);
+      if (challenges.get(key)?.status !== "admitting") challenges.delete(key);
     },
   };
 }
@@ -365,7 +408,7 @@ export function createSqliteJoinCaptchaStore(db) {
       eventId: row.event_id == null && row.eventId == null ? null : String(row.event_id ?? row.eventId),
       chatId: Number(row.chat_id ?? row.chatId),
       userId: Number(row.user_id ?? row.userId),
-      status: /** @type {"awaiting" | "admitted" | "expired"} */ (String(row.status)),
+      status: /** @type {JoinChallengeRecord['status']} */ (String(row.status)),
       createdAt: Number(row.created_at ?? row.createdAt),
       expiresAt: Number(row.expires_at ?? row.expiresAt),
       attempts: Number(row.attempts ?? 0),
@@ -382,38 +425,44 @@ export function createSqliteJoinCaptchaStore(db) {
       return row ? mapRow(row) : null;
     },
     async save(chatId, userId, challenge) {
-      const inserted = await db.run(
-        `INSERT INTO gb_join_captchas (
-           id, event_id, chat_id, user_id, status, created_at, expires_at, attempts
-         ) VALUES (
-           :id, :event_id, :chat_id, :user_id, :status, :created_at, :expires_at, :attempts
-         )
-         ON CONFLICT(chat_id, user_id) DO UPDATE SET
-           event_id = excluded.event_id,
-           status = excluded.status,
-           created_at = excluded.created_at,
-           expires_at = excluded.expires_at,
-           attempts = excluded.attempts
-         RETURNING *`,
-        {
-          ":id": challenge.id,
-          ":event_id": challenge.eventId,
-          ":chat_id": challenge.chatId,
-          ":user_id": challenge.userId,
-          ":status": challenge.status,
-          ":created_at": challenge.createdAt,
-          ":expires_at": challenge.expiresAt,
-          ":attempts": challenge.attempts,
-        },
-      );
-      return inserted.rows.length > 0 ? mapRow(inserted.rows[0]) : challenge;
+      return writeChallenge({ ...challenge, chatId, userId });
+    },
+    async compareAndSwap(previous, next) {
+      return writeChallenge(next, previous);
     },
     async clear(chatId, userId) {
       await db.run(
-        `DELETE FROM gb_join_captchas WHERE chat_id = :chat_id AND user_id = :user_id`,
+        `DELETE FROM gb_join_captchas WHERE chat_id = :chat_id AND user_id = :user_id AND status <> 'admitting'`,
         { ":chat_id": chatId, ":user_id": userId },
       );
     },
   };
   return store;
+
+  async function writeChallenge(next, previous) {
+    const params = {
+      ":id": next.id,
+      ":event_id": next.eventId,
+      ":chat_id": next.chatId,
+      ":user_id": next.userId,
+      ":status": next.status,
+      ":created_at": next.createdAt,
+      ":expires_at": next.expiresAt,
+      ":attempts": next.attempts,
+    };
+    const update = `id = :id, event_id = :event_id, status = :status,
+      created_at = :created_at, expires_at = :expires_at, attempts = :attempts`;
+    const result = previous ? await db.run(
+      `UPDATE gb_join_captchas SET ${update}
+       WHERE chat_id = :chat_id AND user_id = :user_id AND id = :previous_id
+         AND status = :previous_status AND attempts = :previous_attempts RETURNING *`,
+      { ...params, ":previous_id": previous.id, ":previous_status": previous.status, ":previous_attempts": previous.attempts },
+    ) : await db.run(
+      `INSERT INTO gb_join_captchas (id, event_id, chat_id, user_id, status, created_at, expires_at, attempts)
+       VALUES (:id, :event_id, :chat_id, :user_id, :status, :created_at, :expires_at, :attempts)
+       ON CONFLICT(chat_id, user_id) ${previous === null ? "DO NOTHING" : `DO UPDATE SET ${update}`} RETURNING *`,
+      params,
+    );
+    return result.rows?.[0] ? mapRow(result.rows[0]) : null;
+  }
 }

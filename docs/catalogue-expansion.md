@@ -2,19 +2,17 @@
 
 The install contract stays `schemaVersion: 1`. Categories stay `bot`, `mini-app`, `payments`, `data`, `community`, and `operations`. `block.json` does not gain keys in this pass. [catalogue-candidates.json](catalogue-candidates.json) is the inventory. Counts below are taken from that file.
 
-The catalogue today is **44** blocks, **live 0/44**. The inventory adds **189** candidates: **148** planned and **41** verify-first. Together with the current blocks that is **233**. **7** proposals are rejected. **11** grab-bags are split into candidates that already appear in the 189. Nothing here is an installable manifest.
+The catalogue contains **56** installable blocks. Twelve came from the founding inventory of 189 candidates. The original inventory and its research counts remain available in [catalogue-candidates.json](catalogue-candidates.json). `registry/` reflects what ships, and [verification.md](verification.md) records the evidence. Phase 2 and Phase 3 remain backlog.
 
 | | Count |
 | --- | ---: |
-| Existing | 44 |
-| Planned | 148 |
-| Verify-first | 41 |
-| Existing + candidates | 233 |
-| Phase 1 (implement first) | 12 |
-| Phase 2 (native backlog) | 122 |
+| Founding catalogue | 44 |
+| Phase 1 integrated | 12 |
+| Installable total | 56 |
+| Phase 2 backlog | 122 |
 | Phase 3 (host, provider, or verify-first) | 55 |
 
-Existing shelves: payments 8, bot 8, mini-app 7, data 3, community 10, operations 8. Candidate shelves: bot 46, community 41, operations 30, mini-app 29, payments 26, data 17. Candidate kinds: workflow 112, primitive 65, adapter 12. Runtimes: native 174, provider 9, host-triggered 6.
+The shipped catalogue has 13 community, 12 bot, 11 operations, 8 Mini App, 8 payments, and 4 data blocks. In the founding candidate inventory, 112 entries are workflows, 65 are primitives, and 12 are adapters.
 
 A job count counts a record once per job, so the sum is larger than 189. The largest candidate jobs are messaging 36, payments 29, client-shell 23, access 16, and reliability 13. Three jobs are proposed for the future catalogue index only: `education` (5), `collaboration` (6), and `automation` (9). They are not CLI categories.
 
@@ -34,11 +32,11 @@ Paid media is a different ceiling. [sendPaidMedia](https://core.telegram.org/bot
 
 `refundStarPayment` remains a full refund. The eight payment blocks have not handled `BotSubscriptionUpdated` (14 July 2026). That event is `subscription-period-event`, verify-first, and it does not change the 30-day period. Fiat `provider_token` invoices and shipping are rejected. Digital goods inside bots and Mini Apps stay on Stars ([Stars guide](https://core.telegram.org/bots/payments-stars), [developer terms](https://telegram.org/tos/bot-developers)).
 
-No Stars candidate takes a `live` badge. The live runbook is still unrun, and `live` on the current 44 is 0.
+Stars workflows have local and emulated coverage. The live runbook remains pending.
 
-### Scheduling is an external wake
+### Scheduled execution
 
-Serverless handlers and endpoints run on an inbound update or a CLI call. [outbox-lease](../registry/outbox-lease/block.json) has no clock. The founding note already points schedules at an external waker such as [tgcloud-cron](https://github.com/Peshkes/tgcloud-cron).
+Telegram Serverless added native background tasks and cron schedules on December 8, 2026. The existing [outbox lease](../registry/outbox-lease/block.json) still relies on an application-supplied trigger. Reassess the backlog's host-triggered candidates against native tasks and schedules before implementing them. [Telegram Serverless tasks and schedules](https://core.telegram.org/bots/serverless/#tasks)
 
 `scheduled-drain` is the one authenticated drain. `cron-drain-bridge` and `cron-dispatch-contract` are aliases of it. The drain has a time budget and returns a cursor. It does not register a cron. `consent-broadcast`, `scheduled-publish`, `reminder-outbox`, `chunked-batch-runner`, and `feed-poller-cursor` enqueue work for that wake. Holds, captcha deadlines, energy regen, presence, and TTL caches expire on the next read or write.
 
@@ -89,7 +87,7 @@ The seven rejected proposals are `physical-shipping-checkout`, `fiat-webhook-rec
 
 ## Phase 1
 
-Twelve blocks. Each one is native, planned, and testable with the current SQLite harness and a fake Bot API. Dependencies are existing blocks or another phase-1 block. Ship them with `local` only. Leave `live` off until the disposable bot in the live runbook has run that block.
+Twelve blocks landed on `main`. Their manifests record local and emulated evidence per block. The table retains the original acceptance criteria. [Phase 1 verification](phase-1-completion.md)
 
 | Id | Earliest dependencies | Behavioral check |
 | --- | --- | --- |

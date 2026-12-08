@@ -6,36 +6,13 @@ import { dirname, join } from "node:path";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { createSdkStyleDb } from "./helpers/data-sqlite.mjs";
+import { createSdkStyleDb, installBlockSchemas } from "./helpers/data-sqlite.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const BLOCK_DIR = join(ROOT, "registry", "chat-membership-lifecycle");
 const LIB_DIR = join(BLOCK_DIR, "files", "tgcloud", "lib", "gramblocks");
 
 register("./helpers/sdk-alias-loader.mjs", pathToFileURL(join(ROOT, "test/")));
-
-const CHAT_MEMBERSHIP_DDL = `
-CREATE TABLE gb_chat_memberships (
-  chat_id INTEGER PRIMARY KEY NOT NULL,
-  chat_type TEXT NOT NULL,
-  status TEXT NOT NULL,
-  raw_status TEXT NOT NULL,
-  old_status TEXT,
-  is_member INTEGER NOT NULL,
-  is_blocked INTEGER NOT NULL,
-  can_send_messages INTEGER,
-  actor_user_id INTEGER,
-  bot_user_id INTEGER,
-  event_date INTEGER NOT NULL,
-  last_update_id INTEGER,
-  chat_title TEXT,
-  meta_json TEXT NOT NULL,
-  created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
-);
-CREATE INDEX idx_gb_chat_memberships_status ON gb_chat_memberships (status, chat_type);
-CREATE INDEX idx_gb_chat_memberships_blocked ON gb_chat_memberships (is_blocked, chat_id);
-`;
 
 /** @type {string} */
 let tempInstallRoot;
@@ -128,9 +105,9 @@ describe("chat-membership-lifecycle behavior", () => {
   /** @type {ReturnType<typeof createSdkStyleDb>} */
   let db;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     db = createSdkStyleDb();
-    db.exec(CHAT_MEMBERSHIP_DDL);
+    await installBlockSchemas(db, "chat-membership-lifecycle");
   });
 
   it("stores private kicked as blocked and marks chat unreachable", async () => {
@@ -401,6 +378,20 @@ describe("chat-membership-lifecycle behavior", () => {
     assert.equal(older.applied, false);
     assert.equal(older.stale, true);
     assert.equal(older.membership?.status, "blocked");
+  });
+
+  it("accepts a restarted update sequence after a week and still rejects old deliveries", async () => {
+    const chatId = 901;
+    const first = makeMyChatMember({ chatId, date: 1000, newStatus: "kicked" });
+    const afterWeek = makeMyChatMember({ chatId, date: 1000 + 7 * 24 * 60 * 60, newStatus: "member" });
+    await lifecycle.recordMyChatMember({ db, myChatMember: first, updateId: 1000 });
+    const reset = await lifecycle.recordMyChatMember({ db, myChatMember: afterWeek, updateId: 42 });
+    assert.equal(reset.applied, true);
+    assert.equal(reset.membership?.lastUpdateId, 42);
+    assert.equal(reset.membership?.status, "member");
+    const stale = await lifecycle.recordMyChatMember({ db, myChatMember: first, updateId: 1000 });
+    assert.equal(stale.stale, true);
+    assert.equal(stale.membership?.status, "member");
   });
 
   it("enforces monotonic date ordering when update_id is absent or mixed", async () => {

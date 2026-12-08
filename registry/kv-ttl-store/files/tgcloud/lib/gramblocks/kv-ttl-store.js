@@ -2,9 +2,8 @@
  * Scoped SQLite key-value store with absolute TTL (lazy expiry, no timers).
  *
  * Expiry is evaluated on read (expired rows are deleted) and on write (upsert
- * always publishes a fresh expires_at). Use for OAuth state/PKCE verifiers,
- * single-use handoff tokens, or any cache that must not outlive a deadline
- * across Serverless invocations.
+ * always publishes a fresh expires_at). Use for caches and temporary state
+ * that must expire across Serverless invocations.
  */
 
 /**
@@ -17,7 +16,7 @@
 /**
  * @param {object} options
  * @param {SdkDb} options.db
- * @param {string} options.scope Feature partition, e.g. `oauth_pkce`
+ * @param {string} options.scope Feature partition, e.g. `catalogue_cache`
  * @param {string} options.key Cache key within the scope
  * @param {unknown} options.value JSON-serializable payload
  * @param {number} options.ttlMs Lifetime from `now` in milliseconds (integer ≥ 1)
@@ -72,9 +71,10 @@ export async function getKvTtl(options) {
 
   const expiresAt = Number(row.expires_at);
   if (expiresAt <= now) {
-    await db.run(`DELETE FROM gb_kv_ttl WHERE scope = :scope AND kv_key = :key`, {
+    await db.run(`DELETE FROM gb_kv_ttl WHERE scope = :scope AND kv_key = :key AND expires_at <= :now`, {
       ":scope": scope,
       ":key": key,
+      ":now": now,
     });
     return null;
   }

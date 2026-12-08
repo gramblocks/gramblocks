@@ -6,6 +6,7 @@ import path from 'node:path';
 import module from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import { statementReturnsRows } from './helpers/data-sqlite.mjs';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const REGISTRY_DIR = path.join(REPO_ROOT, 'registry');
@@ -209,7 +210,7 @@ function createSdkHarness() {
     async run(query) {
       const { text, params } = compileQuery(query);
       const stmt = sqlite.prepare(text);
-      if (stmt.columns().length > 0) {
+      if (statementReturnsRows(stmt, text)) {
         const rows = stmt.all(...params).map(normalizeRow);
         return {
           rowsAffected: rows.length,

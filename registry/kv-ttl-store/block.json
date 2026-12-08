@@ -3,14 +3,14 @@
   "name": "KV TTL store",
   "description": "Scoped SQLite key-value cache with lazy TTL expiry on read and write; no background timers.",
   "category": "data",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "dependencies": [],
   "integration": [
     "Copy tgcloud/lib/gramblocks/kv-ttl-store.js and kv-ttl-store-schema.js; re-export gbKvTtl from tgcloud/schema.js and migrate.",
-    "Cache a short-lived OAuth PKCE verifier or session handoff: await setKvTtl({ db, scope: 'oauth_pkce', key: stateToken, value: { verifier }, ttlMs: 600_000 });",
-    "On lookup: const row = await getKvTtl({ db, scope: 'oauth_pkce', key: stateToken }); if (!row) return deny; use row.value.",
+    "Cache a short-lived value with await setKvTtl({ db, scope: 'catalogue_cache', key: itemId, value: item, ttlMs: 600_000 }).",
+    "Read with getKvTtl({ db, scope: 'catalogue_cache', key: itemId }). A missing or expired key returns null. Use a dedicated atomic redeem workflow for single-use credentials.",
     "Choose scope to partition features. The same key string in two scopes never collides.",
-    "Drop early with deleteKvTtl when the value is consumed before TTL."
+    "Use deleteKvTtl to invalidate an entry before its deadline."
   ],
   "sources": [
     "https://core.telegram.org/bots/serverless"
