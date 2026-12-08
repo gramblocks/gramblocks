@@ -210,6 +210,7 @@ async function validateTarball({ rootDir, pkg, packDir, snapshotBytes }) {
 
   const packedSnapshotBytes = execFileSync('tar', ['-xOf', tarballPath, 'package/dist/registry.json'], {
     cwd: rootDir,
+    maxBuffer: snapshotBytes.length + 1,
   })
   assert.ok(packedSnapshotBytes.equals(snapshotBytes), 'Tarball dist/registry.json must match local dist/registry.json')
 
