@@ -1,0 +1,18 @@
+{
+  "id": "mini-app-launch-guard",
+  "name": "Mini App launch guard",
+  "description": "Read Telegram platform, version, and device capacity hints before mounting a Mini App.",
+  "category": "mini-app",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Call inspectMiniAppLaunch(Telegram?.WebApp, { minimumVersion, deviceMemory, hardwareConcurrency }) before mounting. Use navigator values when available.",
+    "Use its mode and performance class to choose client rendering and fallbacks. Use Telegram’s verified endpoint context for authorization."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/webapps#initializing-mini-apps"
+  ],
+  "verification": [
+    "local"
+  ]
+}

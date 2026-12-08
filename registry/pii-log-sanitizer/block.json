@@ -1,0 +1,19 @@
+{
+  "id": "pii-log-sanitizer",
+  "name": "PII log sanitizer",
+  "description": "Redact common contact and Telegram credential patterns from text before it reaches persistent logs.",
+  "category": "data",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Call sanitizeLogLine(text) immediately before the application logger. Prefer logging a small set of known-safe fields.",
+    "The sanitizer covers common email, international and formatted phone, Bot API token, CLI token, and Telegram initData patterns. Pass text only."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app",
+    "https://telegram.org/privacy-tpa"
+  ],
+  "verification": [
+    "local"
+  ]
+}

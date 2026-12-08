@@ -1,0 +1,19 @@
+{
+  "id": "button-style",
+  "name": "Button style",
+  "description": "Add optional color and custom emoji to a Telegram keyboard button with an explicit text label.",
+  "category": "bot",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Wrap an existing inline or reply keyboard button using styleButton(button, { style, iconCustomEmojiId }).",
+    "Use plainButton(button) where style or custom emoji are unavailable. Keep the action understandable from its text."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#inlinekeyboardbutton",
+    "https://core.telegram.org/bots/api#keyboardbutton"
+  ],
+  "verification": [
+    "local"
+  ]
+}

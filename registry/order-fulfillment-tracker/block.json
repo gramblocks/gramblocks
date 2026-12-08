@@ -1,0 +1,22 @@
+{
+  "id": "order-fulfillment-tracker",
+  "name": "Order fulfillment tracker",
+  "description": "Track packing and delivery after a verified, unrefunded Stars settlement.",
+  "category": "payments",
+  "version": "0.1.0",
+  "dependencies": [
+    "admin-acl",
+    "stars-settlement-ledger"
+  ],
+  "integration": [
+    "Re-export gbOrderFulfillment and the tables from stars-settlement-ledger. Call openFulfillment({ db, chargeId, staffChatId }) after the settlement grant is applied.",
+    "Use advanceFulfillment({ db, apiInjected, actorId, chargeId, staffChatId, expected, next }) from your operator route. Typical flow is pending to packing to delivered. Only confirmed payment rows may advance."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/payments-stars"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "id": "cohort-attendance-checkin",
+  "name": "Cohort attendance check-in",
+  "description": "Open a time-limited chat-bound attendance window and record each member once.",
+  "category": "community",
+  "version": "0.1.0",
+  "dependencies": [
+    "callback-router"
+  ],
+  "integration": [
+    "Re-export gbCohortSessions and gbCohortAttendance from cohort-attendance-checkin-schema.js. Call openCheckin({ db, sessionId, chatId, expiresAt }) and put checkinButton(session.token) on the session message.",
+    "Call registerCheckinRoute(router, { db }) on your callback-router. Include gb_cohort_attendance in retention for user_id."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#callbackquery"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

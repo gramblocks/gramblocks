@@ -1,0 +1,21 @@
+{
+  "id": "fsm-transition-engine",
+  "name": "FSM transition engine",
+  "description": "Persist guarded state transitions using the optimistic session version and a lazy expiry.",
+  "category": "data",
+  "version": "0.1.0",
+  "dependencies": [
+    "optimistic-session"
+  ],
+  "integration": [
+    "Install gbSessions from optimistic-session. Define a trusted machine with id, initial, ttlMs and transitions indexed by state and event.",
+    "Call startFsm({ db, machine, userId, data }) and transitionFsm({ db, machine, userId, event, payload }). Transition entries have to, an optional synchronous guard(data, payload), and an optional synchronous reduce(data, payload). Handle session conflicts by reloading user state."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/serverless"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

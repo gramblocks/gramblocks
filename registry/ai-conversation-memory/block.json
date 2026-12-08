@@ -1,0 +1,21 @@
+{
+  "id": "ai-conversation-memory",
+  "name": "AI conversation memory",
+  "description": "Keep a bounded window of chat turns and an optional caller-written summary.",
+  "category": "data",
+  "version": "0.1.0",
+  "dependencies": [
+    "optimistic-session"
+  ],
+  "integration": [
+    "Install gbSessions from optimistic-session. Pass memoryId and userId to readConversationMemory and appendConversationTurn. Use a separate memoryId for each chat or topic.",
+    "Pass stable turn IDs. The current window deduplicates those IDs and returns evicted turns so your application can summarize them. Use setConversationSummary with the read version and handle write conflicts explicitly."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/serverless/#the-database"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

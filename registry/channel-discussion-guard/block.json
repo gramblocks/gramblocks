@@ -1,0 +1,22 @@
+{
+  "id": "channel-discussion-guard",
+  "name": "Channel discussion guard",
+  "description": "Attach one configured discussion header to a genuine automatic channel forward.",
+  "category": "community",
+  "version": "0.1.0",
+  "dependencies": [
+    "admin-acl"
+  ],
+  "integration": [
+    "Re-export gbDiscussionHeaders. Call maybePostDiscussionHeader({ db, apiInjected, message, discussionChatId, channelId, botUserId, text }) in the discussion group message handler.",
+    "Configure the linked group, channel, bot actor and header on the server. Keep the claim for operator review if Telegram’s send outcome is unknown."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#message",
+    "https://core.telegram.org/bots/api#sendmessage"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

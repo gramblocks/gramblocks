@@ -1,0 +1,20 @@
+{
+  "id": "hmac-signed-token",
+  "name": "HMAC signed token",
+  "description": "Create expiring, purpose-bound HMAC tokens with a single-use SQLite receipt.",
+  "category": "data",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Re-export gbSignedTokenReceipts. Keep a random 32-byte secret in your trusted signing environment and construct createSignedTokenCodec({ subtle, key, purpose }) using Web Crypto SubtleCrypto.",
+    "Issue with codec.issue({ db, subject, expiresAt }) and redeem with codec.redeem({ db, token, subject }). Use the same string or integer subject on both calls. Inject a trusted Web Crypto implementation where the host does not provide one. Use start-deep-link for Telegram’s 64-byte URL payloads."
+  ],
+  "sources": [
+    "https://www.w3.org/TR/WebCryptoAPI/#hmac",
+    "https://core.telegram.org/bots/serverless/#the-database"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

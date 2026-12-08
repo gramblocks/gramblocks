@@ -1,0 +1,22 @@
+{
+  "id": "mod-hygiene",
+  "name": "Moderation hygiene",
+  "description": "Classify selected service messages and unauthorized sender-chat posts for optional deletion.",
+  "category": "community",
+  "version": "0.1.0",
+  "dependencies": [
+    "admin-acl"
+  ],
+  "integration": [
+    "Call classifyHygieneMessage(message, policy) for a dry-run decision or enforceHygiene({ apiInjected, message, botUserId, policy, enabled }) for deletion.",
+    "Set serviceFields to fields such as new_chat_members or left_chat_member. Set restrictSenderChats for stricter channel-posting rules and allow legitimate linked channels by trusted ID in allowedSenderChatIds."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#message",
+    "https://core.telegram.org/bots/api#deletemessage"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

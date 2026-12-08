@@ -1,0 +1,19 @@
+{
+  "id": "mini-app-biometric-gate",
+  "name": "Mini App biometric gate",
+  "description": "Offer an optional device biometric check with a bounded wait on unresponsive clients.",
+  "category": "mini-app",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Call checkMiniAppBiometrics(webApp, { reason, timeoutMs }) from a deliberate user action. Use its outcome for a local device gate and provide an alternate path on unsupported devices.",
+    "This helper returns only the local authentication outcome. Use verified Telegram endpoint context for server authorization."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/webapps#biometricmanager"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

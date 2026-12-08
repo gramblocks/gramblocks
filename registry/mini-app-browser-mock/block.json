@@ -1,0 +1,20 @@
+{
+  "id": "mini-app-browser-mock",
+  "name": "Mini App browser mock",
+  "description": "Run local browser tests against deterministic WebApp events, buttons, and Serverless RPC responses.",
+  "category": "mini-app",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Use createMiniAppBrowserMock({ browser, endpoints, initDataUnsafe }) in a localhost browser test and pass the returned webApp to your app.",
+    "Use emit, clickMain, and clickSecondary in fixtures. Supply explicit endpoint responders. The mock only activates on a loopback hostname."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/webapps#initializing-mini-apps",
+    "https://core.telegram.org/bots/serverless/#mini-app-front-end"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

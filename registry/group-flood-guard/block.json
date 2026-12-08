@@ -1,0 +1,21 @@
+{
+  "id": "group-flood-guard",
+  "name": "Group flood guard",
+  "description": "Track per-member message bursts and delete bounded batches when an enabled policy trips.",
+  "category": "community",
+  "version": "0.1.0",
+  "dependencies": [
+    "admin-acl"
+  ],
+  "integration": [
+    "Re-export gbFloodMessages. In a group handler call guardGroupFlood({ db, apiInjected, message, botUserId, limit, windowMs, enabled }). Pass a server-owned threshold and enabled: true only where enforcement was configured.",
+    "The bot needs delete rights. Administrators and anonymous sender chats are exempt. Pass a Telegram Message, whose date is in seconds, and an optional test clock in milliseconds."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#deletemessages"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

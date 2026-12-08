@@ -1,0 +1,22 @@
+{
+  "id": "pin-notice",
+  "name": "Pin notice",
+  "description": "Pin or unpin a specific staff notice with chat-scoped authorization and replay protection.",
+  "category": "community",
+  "version": "0.1.0",
+  "dependencies": [
+    "admin-acl"
+  ],
+  "integration": [
+    "Re-export gbPinNotices and call setNoticePin({ db, apiInjected, chatId, actorId, messageId, pinned }) from a staff workflow.",
+    "The operator must be allowed to pin in the group or edit in the channel. Configure the notice message ID on the server. Reconcile an unresolved change before editing its receipt."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#pinchatmessage",
+    "https://core.telegram.org/bots/api#unpinchatmessage"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

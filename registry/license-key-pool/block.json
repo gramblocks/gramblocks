@@ -1,0 +1,19 @@
+{
+  "id": "license-key-pool",
+  "name": "License key pool",
+  "description": "Assign distinct inventory keys to authorized orders, with stable replay and irreversible revocation.",
+  "category": "payments",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Re-export gbLicenseKeys. Load generated product keys using addLicenseKey({ db, sku, key }). Keep the database and keys private.",
+    "After application-level settlement and ownership checks, use claimLicenseKey({ db, sku, orderId }). Repeating an order returns its active assignment. Use revokeLicenseKey in a trusted operator flow."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/serverless"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

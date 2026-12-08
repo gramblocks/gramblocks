@@ -1,0 +1,19 @@
+{
+  "id": "mini-app-cloud-storage",
+  "name": "Mini App CloudStorage",
+  "description": "Store namespaced preferences using Telegram’s cloud storage key and value limits.",
+  "category": "mini-app",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Call createCloudPreferences(webApp, { namespace }) and await get, set, remove, or keys. An unsupported client returns null from the factory.",
+    "Each bot can store up to 1024 keys per user. Store preferences, and keep authorization and purchase state on the server."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/webapps#cloudstorage"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

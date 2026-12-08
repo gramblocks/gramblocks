@@ -1,0 +1,23 @@
+{
+  "id": "anti-raid-window",
+  "name": "Anti-raid window",
+  "description": "Count distinct recent joins and support a reversible lockdown using the previous chat permissions.",
+  "category": "community",
+  "version": "0.1.0",
+  "dependencies": [
+    "admin-acl",
+    "operation-journal"
+  ],
+  "integration": [
+    "Re-export gbRaidJoins, gbRaidLocks and gbOpJournal. Record each verified join using recordRaidJoin({ db, chatId, userId, eventId, eventAt, windowMs, now }). Choose a trusted threshold per chat.",
+    "Use setRaidLock({ db, apiInjected, chatId, actorId, permissions }) with staff authorization, then restoreRaidLock once the raid ends. The applications’ lock and restore settings are trusted. An ambiguous API result requires staff review."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#setchatpermissions",
+    "https://core.telegram.org/bots/api#getchat"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "id": "bot-profile-copy",
+  "name": "Bot profile copy",
+  "description": "Synchronize localized names and descriptions against the bot’s current profile in Telegram.",
+  "category": "bot",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "From an operator task, call syncBotProfileCopy({ apiInjected, languageCode, name, description, shortDescription }). Omit fields to leave them alone.",
+    "Run one desired profile configuration at a time. The helper fetches current copy and only writes fields with different values."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#setmyname",
+    "https://core.telegram.org/bots/api#setmydescription",
+    "https://core.telegram.org/bots/api#setmyshortdescription"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

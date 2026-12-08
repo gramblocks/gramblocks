@@ -1,0 +1,21 @@
+{
+  "id": "invite-link-tracker",
+  "name": "Invite link tracker",
+  "description": "Create staff-managed campaign links and attribute genuine chat-member joins to known links.",
+  "category": "community",
+  "version": "0.1.0",
+  "dependencies": [
+    "admin-acl"
+  ],
+  "integration": [
+    "Re-export gbInviteCampaigns and gbInviteAttribution. Call createInviteCampaign({ db, apiInjected, actorId, chatId, campaignId, name }) from an operator route.",
+    "Feed genuine chat_member payloads into recordInviteJoin({ db, event }). Keep invite URLs confidential and add gb_invite_attribution to retention for user_id. A campaign without a returned link needs operator reconciliation before another creation attempt."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#createchatinvitelink"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

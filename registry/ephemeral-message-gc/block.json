@@ -1,0 +1,19 @@
+{
+  "id": "ephemeral-message-gc",
+  "name": "Ephemeral message cleanup",
+  "description": "Schedule ordinary Bot API messages for bounded deletion on a later update or scheduled task.",
+  "category": "operations",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Re-export gbMessageCleanup from ephemeral-message-gc-schema.js. Call scheduleMessageDeletion({ db, chatId, messageId, dueAt }) for messages the bot may delete.",
+    "Call drainMessageDeletions({ db, apiInjected, chatId, now }) for a chat. It attempts up to 100 due IDs and keeps rows on API failure. Set deadlines within Telegram’s deleteMessage limits."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#deletemessages"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

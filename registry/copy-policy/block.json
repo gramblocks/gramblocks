@@ -1,0 +1,22 @@
+{
+  "id": "copy-policy",
+  "name": "Copy policy",
+  "description": "Gate staff relays by source-chat admin rights and apply a trusted protection and forwarding policy.",
+  "category": "bot",
+  "version": "0.1.0",
+  "dependencies": [
+    "admin-acl"
+  ],
+  "integration": [
+    "Call relayStaffMessage({ apiInjected, actorId, message, destinationChatId, policy, forward }) from an operator route with trusted policy and destination.",
+    "Set policy.protectContent for a protected relay. Enable policy.allowForward to preserve Telegram’s original attribution when the operator explicitly requests forwarding."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#copymessage",
+    "https://core.telegram.org/bots/api#forwardmessage"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

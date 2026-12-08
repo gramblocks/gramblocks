@@ -1,0 +1,19 @@
+{
+  "id": "location-share",
+  "name": "Location share",
+  "description": "Request a location in a private bot chat and validate the coordinates of the expected sender.",
+  "category": "bot",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Use requestLocationKeyboard({ chatType, text }) as reply_markup in a private chat and use readSharedLocation({ message, userId }) to read an expected user’s coordinates.",
+    "Use removeLocationKeyboard() in your confirmation. Coordinates are user-shared data and should be retained only as needed."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#keyboardbutton",
+    "https://core.telegram.org/bots/api#location"
+  ],
+  "verification": [
+    "local"
+  ]
+}

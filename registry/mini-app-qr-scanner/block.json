@@ -1,0 +1,20 @@
+{
+  "id": "mini-app-qr-scanner",
+  "name": "Mini App QR scanner",
+  "description": "Normalize native QR scanning and provide a caller-owned manual input fallback.",
+  "category": "mini-app",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Call scanMiniAppCode(webApp, { prompt, accept, manual }) on user action. Return true from accept for a value the application recognizes. The optional manual callback supplies typed or pasted text.",
+    "Native scanning uses the close event available from 7.7. Pass an AbortSignal if the route may unmount. Validate scanned values again at the server boundary."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/webapps#scanqrpopupparams",
+    "https://core.telegram.org/bots/webapps#events-available-for-mini-apps"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

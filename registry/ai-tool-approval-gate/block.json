@@ -1,0 +1,22 @@
+{
+  "id": "ai-tool-approval-gate",
+  "name": "AI tool approval gate",
+  "description": "Persist a bounded tool proposal and claim it once after staff approval.",
+  "category": "operations",
+  "version": "0.1.0",
+  "dependencies": [
+    "admin-acl",
+    "callback-router"
+  ],
+  "integration": [
+    "Re-export gbToolProposals from ai-tool-approval-gate-schema.js. Use proposeToolCall({ db, chatId, tool, input, expiresAt }) and present the proposal details with toolApprovalButton(id).",
+    "Register registerToolApprovalRoute(router, { db, apiInjected, tools }). Pass an explicit map of application-owned tools with input validation. A claimed operation is never retried automatically after an uncertain result."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

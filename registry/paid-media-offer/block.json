@@ -1,0 +1,19 @@
+{
+  "id": "paid-media-offer",
+  "name": "Paid media offer",
+  "description": "Send a server-priced Telegram Stars media offer once per offer ID.",
+  "category": "payments",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Re-export gbPaidMediaOffers and call sendPaidMediaOffer({ db, apiInjected, offerId, chatId, stars, media, caption }) from an authorized publishing workflow using server-owned pricing and photo or video file IDs.",
+    "Channel sales credit the channel balance. Only use offers for supported Telegram content. If Telegram’s send outcome is unknown, reconcile the claimed offer before publishing anything again."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#sendpaidmedia"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

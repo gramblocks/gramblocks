@@ -1,0 +1,21 @@
+{
+  "id": "purge-range",
+  "name": "Purge range",
+  "description": "Let authorized moderators delete an explicit message-ID range in batches of at most 100.",
+  "category": "community",
+  "version": "0.1.0",
+  "dependencies": [
+    "admin-acl"
+  ],
+  "integration": [
+    "Call purgeMessageRange({ apiInjected, actorId, chatId, firstId, lastId }) with a confirmed range inside a configured moderator command.",
+    "A single operation covers up to 500 IDs. The result includes nextId after a failed batch so staff can resume. Telegram skips missing messages and enforces their deletion age limits."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#deletemessages"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

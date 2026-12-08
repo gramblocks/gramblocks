@@ -1,0 +1,19 @@
+{
+  "id": "inventory-sku-reservations",
+  "name": "Inventory SKU reservations",
+  "description": "Hold stock atomically per SKU and release expired reservations back into availability.",
+  "category": "payments",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Re-export gbSkuStock and gbSkuHolds. Set capacity with setSkuCapacity({ db, sku, capacity }). Capacity is the total units allocated to the SKU, including fulfilled sales.",
+    "Call holdSku({ db, sku, orderId, quantity, expiresAt }) from your server-side checkout. Call resolveSkuHold({ db, sku, orderId, commit: true }) after verified settlement or pass false on cancellation. Handle a paid but expired hold in your settlement workflow."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/serverless/#the-database"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

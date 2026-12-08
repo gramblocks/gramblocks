@@ -1,0 +1,21 @@
+{
+  "id": "member-restriction",
+  "name": "Member restriction",
+  "description": "Apply a staff-authorized timed restriction or restore a supergroup member’s default permissions.",
+  "category": "community",
+  "version": "0.1.0",
+  "dependencies": [
+    "admin-acl"
+  ],
+  "integration": [
+    "From an operator route call changeMemberRestriction({ apiInjected, chatId, actorId, userId, untilDate }). Pass an absolute Unix timestamp in seconds to mute or null to lift the member override.",
+    "The moderator and bot need restrict rights. Telegram applies the chat’s default policy once the member override is lifted."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#restrictchatmember"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

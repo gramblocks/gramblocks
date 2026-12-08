@@ -1,0 +1,21 @@
+{
+  "id": "job-coalesce-queue",
+  "name": "Job coalesce queue",
+  "description": "Keep the latest payload for each pending logical job in the existing leased outbox.",
+  "category": "operations",
+  "version": "0.1.0",
+  "dependencies": [
+    "outbox-lease"
+  ],
+  "integration": [
+    "Re-export gbOutbox from outbox-lease. Call coalesceJob({ db, key, payload, availableAt }) and use coalescedTopic(key) for a dedicated worker.",
+    "The newest write replaces pending unclaimed work. A running or previously leased job keeps its payload and fence. If a worker keeps winning concurrent claims, retry a contended enqueue."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/serverless"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

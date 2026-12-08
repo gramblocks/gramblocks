@@ -1,0 +1,19 @@
+{
+  "id": "mini-app-action-bars",
+  "name": "Mini App action bars",
+  "description": "Bind Telegram main and secondary actions to a route and lock them while an action runs.",
+  "category": "mini-app",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Call bindActionBars(webApp, { main, secondary, bottomBarColor, onError }) while mounting a route. Each action takes { text, run }.",
+    "Call dispose before mounting the next route. Use a regular in-page action when a native button is unavailable."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/webapps#bottombutton"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

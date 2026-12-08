@@ -1,0 +1,21 @@
+{
+  "id": "job-barrier-dag",
+  "name": "Job barrier DAG",
+  "description": "Release a held outbox job after all explicitly registered child jobs complete.",
+  "category": "operations",
+  "version": "0.1.0",
+  "dependencies": [
+    "outbox-lease"
+  ],
+  "integration": [
+    "Re-export gbJobBarrierEdges alongside gbOutbox. Use enqueueHeldJob({ db, topic, payload }) to hold a downstream row and registerJobChildren({ db, jobId, childIds }) once with its full dependency list.",
+    "After a child is completed with outbox-lease, call releaseReadyJob({ db, jobId }). The same call is safe after worker restart. Configure barriers before starting workers and keep child completion rows until the downstream job is released."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/serverless"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "id": "force-reply-prompt",
+  "name": "ForceReply prompt",
+  "description": "Track one ForceReply prompt per chat member and consume only a reply to its exact message.",
+  "category": "bot",
+  "version": "0.1.0",
+  "dependencies": [
+    "optimistic-session"
+  ],
+  "integration": [
+    "Re-export gbSessions from optimistic-session. Send forceReplyMarkup() as reply_markup on a reply to the initiator and record the returned message ID with rememberForceReply({ db, chatId, userId, messageId, expiresAt }).",
+    "Pass the next Telegram message to takeForceReply({ db, message }). Use its returned text for your form. Match by chat, sender, and replied-to prompt ID."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#forcereply"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

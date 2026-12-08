@@ -28,7 +28,7 @@ Project source is MIT. Reused visual material is limited to Hanken Grotesk, dist
 
 ## Current candidate
 
-The registry contains 56 blocks and 105 source files, with `local` evidence for all 56 and `emulation` evidence for 47. The offline release rehearsal installs the full packed catalogue twice, checks the 58 generated pages, and verifies subpath hosting. The additive fixture has 24 active block table exports and another 24 staged exports, plus a separate active migration sentinel. `@tgcloud/cli@0.3.0 status` recognized the fixture offline. Live Telegram execution, native Mini App authentication, migrations, and real Stars transactions require a dedicated bot and are pending. [Live verification runbook](live-verification.md)
+The registry contains 96 blocks and 162 source files. All 96 have `local` evidence, and 83 have `emulation` evidence. The offline release rehearsal installs the packed catalogue twice, checks 98 generated pages, and verifies subpath hosting. The additive fixture has 35 active block table exports and 34 staged exports, plus a migration sentinel. Live Telegram execution, native Mini App authentication, migrations, and real Stars transactions require a dedicated bot. [Live verification runbook](live-verification.md)
 
 ## Founding build results
 

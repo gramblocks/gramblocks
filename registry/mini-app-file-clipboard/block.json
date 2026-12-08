@@ -1,0 +1,19 @@
+{
+  "id": "mini-app-file-clipboard",
+  "name": "Mini App files and clipboard",
+  "description": "Use Telegram’s native download, clipboard, and external-link methods with bounded HTTPS inputs.",
+  "category": "mini-app",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Call downloadMiniAppFile(webApp, { url, fileName }), readMiniAppClipboard(webApp), or openMiniAppLink(webApp, url) inside a user interaction.",
+    "Clipboard access requires an attachment-menu launch. Treat the returned text as user input. Download acceptance is UI feedback."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/webapps#initializing-mini-apps"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

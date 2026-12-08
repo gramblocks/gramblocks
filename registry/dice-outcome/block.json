@@ -1,0 +1,19 @@
+{
+  "id": "dice-outcome",
+  "name": "Dice outcome",
+  "description": "Persist Telegram’s dice result once per message and reuse the stored outcome on updates.",
+  "category": "community",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Re-export gbDiceOutcomes. Call recordDiceOutcome({ db, message }) from a trusted Telegram message handler or sendDice result.",
+    "Use the returned result for animation or game state and created to distinguish a fresh roll from a replay."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#dice"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

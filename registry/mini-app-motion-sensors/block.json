@@ -1,0 +1,21 @@
+{
+  "id": "mini-app-motion-sensors",
+  "name": "Mini App motion sensors",
+  "description": "Subscribe to one native motion sensor and stop it when the app loses focus.",
+  "category": "mini-app",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "From a user action call watchMotionSensor(webApp, kind, onSample, options) with accelerometer, gyroscope, or orientation. Read started for the result and call stop on route teardown.",
+    "Bot API 8.0 or newer is required. Use one subscription per sensor and keep a navigation path for devices without motion input."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/webapps#accelerometer",
+    "https://core.telegram.org/bots/webapps#gyroscope",
+    "https://core.telegram.org/bots/webapps#deviceorientation"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

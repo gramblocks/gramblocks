@@ -1,0 +1,19 @@
+{
+  "id": "mini-app-haptics",
+  "name": "Mini App haptics",
+  "description": "Use optional Telegram haptic feedback with an application mute switch.",
+  "category": "mini-app",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Create createHaptics(webApp, { muted }) and call impact(style), notification(kind), or selection() after the matching action.",
+    "Keep visible feedback for all actions. Each method returns whether it invoked a supported native method."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/webapps#hapticfeedback"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

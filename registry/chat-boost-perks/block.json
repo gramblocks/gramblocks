@@ -1,0 +1,20 @@
+{
+  "id": "chat-boost-perks",
+  "name": "Chat boost perks",
+  "description": "Keep a replay-safe ledger of boosts and look up current eligibility for user perks.",
+  "category": "community",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Re-export gbBoostPerks. With an administrator bot, pass genuine chat_boost and removed_chat_boost update payloads to recordBoostChange({ db, added }) or recordBoostChange({ db, removed }).",
+    "Check countActiveBoosts({ db, chatId, userId }) before granting a scoped perk. Pass epoch seconds for an injected clock."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#chatboostupdated",
+    "https://core.telegram.org/bots/api#chatboostremoved"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

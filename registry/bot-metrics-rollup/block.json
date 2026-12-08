@@ -1,0 +1,19 @@
+{
+  "id": "bot-metrics-rollup",
+  "name": "Bot metrics rollup",
+  "description": "Aggregate counters and samples into minute buckets with bounded reads and explicit pruning.",
+  "category": "operations",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Re-export gbMetricMinutes from bot-metrics-rollup-schema.js. Call recordMetric({ db, name, value, now }) once per observation. Use a fixed set of metric names.",
+    "Read minute samples with listMetricMinutes({ db, name, since, limit }) and schedule pruneMetricMinutes({ db, before }) for retention."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/serverless"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

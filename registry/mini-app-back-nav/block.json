@@ -1,0 +1,20 @@
+{
+  "id": "mini-app-back-nav",
+  "name": "Mini App back navigation",
+  "description": "Manage Back and Settings buttons and route-specific closing and swipe behavior with teardown.",
+  "category": "mini-app",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Create createMiniAppBackNav(webApp) once. On route entry call push({ back, settings, confirmClose, verticalSwipes }) and use its returned function on exit.",
+    "Call dispose when the application unmounts. Older clients can keep using standard in-page navigation."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/webapps#backbutton",
+    "https://core.telegram.org/bots/webapps#settingsbutton"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

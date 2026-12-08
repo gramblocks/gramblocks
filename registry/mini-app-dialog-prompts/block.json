@@ -1,0 +1,19 @@
+{
+  "id": "mini-app-dialog-prompts",
+  "name": "Mini App dialog prompts",
+  "description": "Normalize Telegram alert, confirm, and popup calls with a caller-owned dialog fallback.",
+  "category": "mini-app",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Call createDialogPrompts(webApp, fallback) and await its alert(message), confirm(message), or popup({ title, message, buttons }).",
+    "Pass fallback functions with the same signatures for a standalone browser. Keep modal calls sequential and use returned IDs to dispatch popup actions."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/webapps#popupparams"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}
