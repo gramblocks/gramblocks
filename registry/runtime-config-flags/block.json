@@ -1,0 +1,21 @@
+{
+  "id": "runtime-config-flags",
+  "name": "Runtime config flags",
+  "description": "Keep per-chat feature toggles and optional user allowlists with staff-controlled writes.",
+  "category": "data",
+  "version": "0.1.0",
+  "dependencies": [
+    "admin-acl"
+  ],
+  "integration": [
+    "Re-export gbRuntimeFlags. Use setChatFlag({ db, apiInjected, chatId, actorId, name, enabled, users }) from a verified staff route.",
+    "Check isChatFlagEnabled({ db, chatId, name, userId }) before running a feature. Absent flags are disabled. Pass null for an unrestricted audience or an array of allowed Telegram user IDs."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/serverless"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

@@ -1,6 +1,6 @@
 # Phase 2 assigned work
 
-All 40 jobs from the first two Phase 2 waves are integrated into the 96-block registry. Each entry has a focused test that installs it through the CLI. The catalogue roadmap tracks the remaining 82 Phase 2 candidates.
+All 40 jobs from the first two Phase 2 waves brought the registry to 96 blocks. Each entry has a focused test that installs it through the CLI. A follow-up added eight blocks for installable recipes. [Current catalogue](catalogue-expansion.md)
 
 | Area | Integrated blocks |
 | --- | --- |

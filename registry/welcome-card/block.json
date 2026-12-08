@@ -1,0 +1,21 @@
+{
+  "id": "welcome-card",
+  "name": "Welcome message",
+  "description": "Welcome each joining member once per Telegram join message.",
+  "category": "community",
+  "version": "0.1.0",
+  "dependencies": [
+    "html-format"
+  ],
+  "integration": [
+    "Re-export gbWelcomeReceipts. Call welcomeMembers({ db, apiInjected, message, botName }) in the message handler for new_chat_members service messages.",
+    "Use a trusted team or bot display name. Delivery claims suppress duplicate welcomes if Telegram’s send result is uncertain."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#message"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

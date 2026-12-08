@@ -13,6 +13,7 @@
     "gramblocks": "bin/gramblocks.js"
   },
   "files": [
+    "AGENTS.md",
     "bin/",
     "lib/",
     "dist/registry.json"

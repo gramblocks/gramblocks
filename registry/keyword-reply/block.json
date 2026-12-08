@@ -1,0 +1,19 @@
+{
+  "id": "keyword-reply",
+  "name": "Keyword reply",
+  "description": "Answer configured exact-text phrases with a per-chat cooldown and message replay protection.",
+  "category": "community",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Re-export gbKeywordCooldowns. Pass a server-owned Map of normalized phrases to plain-text replies into claimKeywordReply, then send its returned reply.",
+    "Pass individual group Message payloads. The claim consumes the cooldown even when sending fails, so a retried update cannot send a second reply."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#message"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

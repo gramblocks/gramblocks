@@ -1,0 +1,19 @@
+{
+  "id": "scoped-rbac",
+  "name": "Scoped role access",
+  "description": "Grant or revoke expiring application roles with an explicit scope.",
+  "category": "data",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Re-export gbScopedRoles. Call setScopedRole only behind a trusted application-owner check. Pass null to revoke, or a future expiry for the grant.",
+    "Call hasScopedRole with a server-derived user ID and scope. Use Telegram membership checks independently for chat permissions."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/serverless"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "id": "saved-notes",
+  "name": "Saved notes",
+  "description": "Let verified chat staff save and retrieve named, plain-text answers.",
+  "category": "community",
+  "version": "0.1.0",
+  "dependencies": [
+    "admin-acl"
+  ],
+  "integration": [
+    "Re-export gbSavedNotes. Call saveNote and deleteNote with the Telegram actor from a staff command. Read notes using getNote({ db, chatId, name }).",
+    "Send note text without a parse mode, or escape it before adding formatting."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#getchatmember"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

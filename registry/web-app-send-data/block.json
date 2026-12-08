@@ -1,0 +1,19 @@
+{
+  "id": "web-app-send-data",
+  "name": "Mini App keyboard data",
+  "description": "Read bounded keyboard Mini App messages and associate them with the Telegram sender.",
+  "category": "bot",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Call readKeyboardWebAppData(message) inside the Telegram message handler. Validate data against the exact application fields you expect before applying an operation.",
+    "Use the sender from the Telegram update. Treat the data field and button text as client-supplied values. Use mini-app-rpc when you need a verified endpoint session."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/webapps#keyboard-button-mini-apps",
+    "https://core.telegram.org/bots/api#webappdata"
+  ],
+  "verification": [
+    "local"
+  ]
+}

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { before, after, test } from 'node:test'
@@ -610,4 +610,124 @@ test('pin-notice pins once, enforces channel rights, and permits an authorized u
   assert.equal((await setNoticePin({ ...options, pinned: false })).outcome, 'changed')
   assert.deepEqual(calls.filter(([method]) => method.endsWith('ChatMessage')).map(([method]) => method),
     ['pinChatMessage', 'unpinChatMessage'])
+})
+
+test('the starter recipe describes and installs the example handler’s blocks', async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), 'gramblocks-first-bot-'))
+  t.after(() => rm(cwd, { recursive: true, force: true }))
+  await cp(new URL('../fixtures/starter/', import.meta.url), cwd, { recursive: true })
+  registry ??= await buildRegistry(fileURLToPath(new URL('../registry', import.meta.url)))
+  const quiet = { write() {} }
+  const cli = (...argv) => run({ argv, cwd, registry, stdout: quiet, stderr: quiet, exit: false })
+  const listed = (await cli('recipes', '--json')).result.recipes
+  assert.equal(listed.length, 8)
+  const starter = listed.find(recipe => recipe.id === 'starter')
+  const preview = await cli('add', '@starter', '--dry-run', '--json')
+  assert.deepEqual(preview.result.plan, starter.plan)
+  assert.equal((await cli('add', '@missing', '--json')).result.error.code, 'UNKNOWN_RECIPE')
+  await assert.rejects(readFile(join(cwd, '.gramblocks-lock.json')), { code: 'ENOENT' })
+  const installed = await cli('add', '@starter', '--json')
+  assert.equal(installed.result.ok, true)
+  assert.deepEqual(installed.result.plan, starter.plan)
+  assert.equal((await cli('add', '@starter', '--json')).result.wrote.length, 0)
+
+  const fakeSdk = 'data:text/javascript,' + encodeURIComponent('export const api = { sendMessage: async params => params };')
+  const hooks = registerHooks({ resolve(name, context, next) {
+    return name === 'sdk' ? { shortCircuit: true, url: fakeSdk } : next(name, context)
+  } })
+  try {
+    const { default: handler } = await import(pathToFileURL(join(cwd, 'tgcloud/handlers/message.js')).href)
+    const chat = { type: 'private', id: 123 }
+    const reply = await handler({ chat, text: '/start' })
+    assert.deepEqual(reply.reply_markup.keyboard, [[{ text: 'Help' }, { text: 'About' }]])
+    assert.equal((await handler({ chat, text: 'Help' })).reply_markup.remove_keyboard, true)
+    assert.equal(await handler({ chat: { type: 'group', id: -1 }, text: '/start' }), undefined)
+  } finally {
+    hooks.deregister()
+  }
+})
+
+test('reply-keyboard rejects mixed persistence settings and malformed rows', async () => {
+  const { replyKeyboard } = await block('reply-keyboard')
+  assert.throws(() => replyKeyboard([['Help']], { oneTime: true, persistent: true }))
+  assert.throws(() => replyKeyboard([[' ']]))
+  assert.equal(replyKeyboard([['Help']], { persistent: true }).is_persistent, true)
+})
+
+test('web-app-send-data binds the private sender and checks the UTF-8 byte limit', async () => {
+  const { readKeyboardWebAppData } = await block('web-app-send-data')
+  const message = { from: { id: 2 }, chat: { type: 'private', id: 2 }, web_app_data: { data: '{"name":"Alex"}' } }
+  assert.deepEqual(readKeyboardWebAppData(message), { userId: 2, data: '{"name":"Alex"}' })
+  assert.equal(readKeyboardWebAppData({ ...message, from: { id: 3 } }), null)
+  assert.equal(readKeyboardWebAppData({ ...message, web_app_data: { data: '🙂'.repeat(1025) } }), null)
+})
+
+test('saved-notes authorizes writers and isolates matching names across chats', async () => {
+  const { saveNote, getNote, deleteNote } = await block('saved-notes')
+  const db = await database('saved-notes')
+  const { apiInjected } = bot({ getChatMember: ({ user_id }) => ({ status: user_id === 1 ? 'creator' : 'member' }) })
+  const options = { db, apiInjected, chatId: -1, actorId: 1, name: 'FAQ' }
+  await assert.rejects(saveNote({ ...options, actorId: 3, text: 'wrong' }))
+  await saveNote({ ...options, text: '<plain text>' })
+  assert.equal(await getNote({ ...options, name: 'faq' }), '<plain text>')
+  assert.equal(await getNote({ ...options, chatId: -2 }), null)
+  assert.equal(await deleteNote(options), true)
+})
+
+test('keyword-reply claims once per message during the cooldown', async () => {
+  const { claimKeywordReply } = await block('keyword-reply')
+  const db = await database('keyword-reply')
+  const message = { chat: { id: -1, type: 'supergroup' }, from: { id: 4 }, message_id: 1, text: '  Hours? ' }
+  const options = { db, message, rules: new Map([['hours?', '9–5']]), cooldownMs: 100, now: 1 }
+  const outcomes = await Promise.all([claimKeywordReply(options), claimKeywordReply(options)])
+  assert.deepEqual(outcomes, ['9–5', null])
+  assert.equal(await claimKeywordReply({ ...options, now: 101 }), null)
+  assert.equal(await claimKeywordReply({ ...options, message: { ...message, message_id: 2 }, now: 100 }), null)
+  assert.equal(await claimKeywordReply({ ...options, message: { ...message, message_id: 2 }, now: 101 }), '9–5')
+})
+
+test('runtime-config-flags fails closed for missing flags and unauthorized audiences', async () => {
+  const { setChatFlag, isChatFlagEnabled } = await block('runtime-config-flags')
+  const db = await database('runtime-config-flags')
+  const { apiInjected } = bot()
+  const options = { db, apiInjected, actorId: 1, chatId: -1, name: 'welcome' }
+  assert.equal(await isChatFlagEnabled(options), false)
+  await setChatFlag({ ...options, enabled: true, users: [2] })
+  assert.equal(await isChatFlagEnabled({ ...options, userId: 2 }), true)
+  assert.equal(await isChatFlagEnabled({ ...options, userId: 3 }), false)
+})
+
+test('scoped-rbac requires authorization and honors role scope and expiry', async () => {
+  const { setScopedRole, hasScopedRole } = await block('scoped-rbac')
+  const db = await database('scoped-rbac')
+  const options = { db, scope: 'support', role: 'reviewer', userId: 3, now: 10, expiresAt: 20 }
+  await assert.rejects(setScopedRole(options))
+  await setScopedRole({ ...options, authorize: () => true })
+  assert.equal(await hasScopedRole(options), true)
+  assert.equal(await hasScopedRole({ ...options, scope: 'shop' }), false)
+  assert.equal(await hasScopedRole({ ...options, now: 20 }), false)
+})
+
+test('welcome-card escapes Telegram names and suppresses a duplicate join', async () => {
+  const { welcomeMembers } = await block('welcome-card')
+  const db = await database('welcome-card')
+  const { apiInjected, calls } = bot({ sendMessage: () => ({ message_id: 9 }) })
+  const message = { chat: { id: -1, type: 'group' }, message_id: 2, new_chat_members: [{ id: 3, first_name: '<Alex>' }] }
+  const options = { db, apiInjected, message, botName: 'Docs & Help' }
+  const outcomes = await Promise.all([welcomeMembers(options), welcomeMembers(options)])
+  assert.deepEqual(outcomes.flat(), [3])
+  assert.match(calls[0][1].text, /&lt;Alex&gt;.*Docs &amp; Help/)
+})
+
+test('reaction-tally replaces an actor’s reactions and gives anonymous totals priority', async () => {
+  const { recordReaction, readReactionTally } = await block('reaction-tally')
+  const db = await database('reaction-tally')
+  const base = { chat: { id: -1 }, message_id: 1, date: 100 }
+  const emoji = { type: 'emoji', emoji: '👍' }
+  await recordReaction({ db, event: { ...base, user: { id: 3 }, new_reaction: [emoji] }, updateId: 1 })
+  await recordReaction({ db, event: { ...base, user: { id: 3 }, new_reaction: [] }, updateId: 2 })
+  assert.equal(await recordReaction({ db, event: { ...base, user: { id: 3 }, new_reaction: [emoji] }, updateId: 1 }), false)
+  assert.deepEqual(await readReactionTally({ db, chatId: -1, messageId: 1 }), {})
+  await recordReaction({ db, event: { ...base, reactions: [{ type: emoji, total_count: 3 }] }, anonymous: true, updateId: 3 })
+  assert.deepEqual(await readReactionTally({ db, chatId: -1, messageId: 1 }), { 'emoji:👍': 3 })
 })

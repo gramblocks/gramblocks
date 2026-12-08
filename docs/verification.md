@@ -28,7 +28,7 @@ Project source is MIT. Reused visual material is limited to Hanken Grotesk, dist
 
 ## Current candidate
 
-The registry contains 96 blocks and 162 source files. All 96 have `local` evidence, and 83 have `emulation` evidence. The offline release rehearsal installs the packed catalogue twice, checks 98 generated pages, and verifies subpath hosting. The additive fixture has 35 active block table exports and 34 staged exports, plus a migration sentinel. Live Telegram execution, native Mini App authentication, migrations, and real Stars transactions require a dedicated bot. [Live verification runbook](live-verification.md)
+The registry contains 104 blocks and 176 source files. All 104 have `local` evidence, and 89 have `emulation` evidence. The offline release rehearsal installs the packed catalogue twice, checks 106 generated pages, and verifies subpath hosting. The additive fixture has 38 active block table exports and 37 staged exports, plus a migration sentinel. The packed CLI and website publish the same recipe plans. The starter fixture tests /start and keyboard removal with an SDK substitute. Live Telegram execution, native Mini App authentication, migrations, and real Stars transactions require a dedicated bot. [Live verification runbook](live-verification.md)
 
 ## Founding build results
 

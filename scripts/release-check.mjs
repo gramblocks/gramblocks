@@ -9,6 +9,7 @@ import { dirname, join, posix, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import { indexSnapshot } from '../lib/registry.js'
+import { listRecipes } from '../lib/recipes.js'
 import { buildRegistry } from './build-registry.mjs'
 
 const DEFAULT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -16,6 +17,7 @@ const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0
 const SEMVER_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$/
 
 const EXPECTED_TARBALL_ENTRIES = [
+  'package/AGENTS.md',
   'package/LICENSE',
   'package/README.md',
   'package/bin/gramblocks.js',
@@ -260,6 +262,13 @@ async function validateFixtureInstall({ fixtureDir, tarballPath, pkg, snapshot }
   const listed = JSON.parse(runInstalled(['list', '--json']))
   assert.equal(listed.blocks.length, snapshot.blocks.length, 'Installed CLI list count mismatch')
 
+  const recipes = JSON.parse(runInstalled(['recipes', '--json'])).recipes
+  assert.deepEqual(recipes, listRecipes(indexSnapshot(snapshot)))
+  const starter = recipes.find(recipe => recipe.id === 'starter')
+  assert.ok(starter)
+  const recipePreview = JSON.parse(runInstalled(['add', '@starter', '--dry-run', '--json']))
+  assert.deepEqual(recipePreview.plan, starter.plan)
+
   const viewed = JSON.parse(runInstalled(['view', 'stars-checkout-bridge', '--json']))
   assert.equal(viewed.id, 'stars-checkout-bridge')
   assert.ok(Array.isArray(viewed.files) && viewed.files.length > 0)
@@ -315,10 +324,17 @@ async function validateSiteConsistency({ rootDir, siteOutDir, snapshotPath, snap
 
   const siteRegistryBytes = await readFile(join(siteOutDir, 'registry.json'))
   assert.ok(siteRegistryBytes.equals(snapshotBytes), 'Site registry.json must match dist/registry.json byte-for-byte')
+  const siteRecipes = JSON.parse(await readFile(join(siteOutDir, 'recipes.json'), 'utf8'))
+  assert.deepEqual(siteRecipes.recipes, listRecipes(indexSnapshot(snapshot)))
+  const agentGuide = await readFile(join(siteOutDir, 'llms.txt'), 'utf8')
+  assert.match(agentGuide, /recipes\.json/)
+  assert.match(agentGuide, /recipes --json/)
 
   const existingFiles = new Set([
     'index.html',
     'registry.json',
+    'recipes.json',
+    'llms.txt',
     'blocks/index.html',
     'assets/site.css',
     'assets/site.js',

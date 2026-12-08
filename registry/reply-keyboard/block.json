@@ -1,0 +1,18 @@
+{
+  "id": "reply-keyboard",
+  "name": "Reply keyboard",
+  "description": "Build and remove text reply keyboards with explicit one-time or persistent behavior.",
+  "category": "bot",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Pass replyKeyboard(rows, { persistent, oneTime, placeholder }) as reply_markup in a supported chat. Use removeReplyKeyboard() when the flow ends.",
+    "Route incoming button text through the same validation as typed messages."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#replykeyboardmarkup"
+  ],
+  "verification": [
+    "local"
+  ]
+}

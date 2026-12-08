@@ -12,6 +12,7 @@ import {
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { indexSnapshot, resolveBlocks } from '../lib/registry.js';
+import { listRecipes } from '../lib/recipes.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, '..');
@@ -241,7 +242,7 @@ function renderHeader({ prefix, activePage = 'home' }) {
   const catalogHref = activePage === 'home' ? '#catalog' : `${prefix}index.html#catalog`;
   const explorerHref = activePage === 'home' ? '#explorer' : `${prefix}index.html#explorer`;
   const installHref = activePage === 'home' ? '#install' : `${prefix}index.html#install`;
-  const brandHref = activePage === 'home' ? '#brand' : `${prefix}index.html#brand`;
+  const recipeHref = activePage === 'home' ? '#recipes' : `${prefix}index.html#recipes`;
   const actionHref = activePage === 'home' ? '#catalog' : `${prefix}index.html#catalog`;
   const actionLabel = activePage === 'home' ? 'Browse catalog' : 'All blocks';
 
@@ -255,7 +256,7 @@ function renderHeader({ prefix, activePage = 'home' }) {
       <a href="${catalogHref}">Catalog</a>
       <a href="${explorerHref}">Explorer</a>
       <a href="${installHref}">Install</a>
-      <a href="${brandHref}">Brand</a>
+      <a href="${recipeHref}">Recipes</a>
       <a href="${prefix}registry.json">registry.json</a>
     </nav>
     <a class="nav-action-tile" href="${actionHref}">
@@ -289,6 +290,7 @@ function renderFooter({ prefix }) {
 
 function renderHomePage(snapshot, blockMap, dependentsMap, { siteBase = '', packFile } = {}) {
   const blocks = snapshot.blocks || [];
+  const recipes = listRecipes(blockMap);
   const tierCounts = verificationCounts(blocks);
   const packName = packFile || readPackFilename();
   const installTarballCmd = `npm install -D /path/to/${packName}`;
@@ -470,7 +472,7 @@ function renderHomePage(snapshot, blockMap, dependentsMap, { siteBase = '', pack
           <h1 id="hero-heading">GramBlocks</h1>
           <p class="hero-lead">Composable source files for Telegram Serverless bots, Mini Apps, and Stars payments. Inspect the code, check dependencies, and install locally.</p>
           <div class="hero-actions">
-            <a class="btn btn-dark" href="#catalog">Browse catalog</a>
+            <a class="btn btn-dark" href="#recipes">Choose a bot recipe</a>
             <a class="text-link" href="./registry.json">Machine snapshot (registry.json)</a>
           </div>
         </div>
@@ -575,6 +577,26 @@ function renderHomePage(snapshot, blockMap, dependentsMap, { siteBase = '', pack
             <code id="quick-add-cmd">${escapeHtml(defaultExplorerCmd)}</code>
             <button type="button" class="btn-copy" data-copy-target="quick-add-cmd">Copy add</button>
           </div>
+        </div>
+      </section>
+
+      <section id="recipes" class="tile span-12" aria-labelledby="recipes-heading">
+        <div>
+          <h2 id="recipes-heading">Bot recipes</h2>
+          <p>Install a set of compatible blocks for the bot you’re building. Start with a dry run to review the files.</p>
+        </div>
+        ${recipes.length ? `<ul>
+          ${recipes.map(recipe => `<li><details>
+            <summary><strong>${escapeHtml(recipe.name)}</strong> · ${escapeHtml(recipe.description)}</summary>
+            <p>${recipe.plan.length} blocks including dependencies.</p>
+            <p><code>npx --no -- gramblocks add @${escapeHtml(recipe.id)} --dry-run</code></p>
+            <ul>${recipe.steps.map(step => `<li>${escapeHtml(step)}</li>`).join('')}</ul>
+            <p>${recipe.roots.map(id => `<a href="./blocks/${escapeHtml(id)}/index.html">${escapeHtml(blockMap.get(id).name)}</a>`).join(', ')}</p>
+          </details></li>`).join('')}
+        </ul>` : '<p>This registry snapshot has no complete recipe. Browse individual blocks below.</p>'}
+        <div class="hero-actions">
+          <a class="text-link" href="./recipes.json">Recipe JSON</a>
+          <a class="text-link" href="./llms.txt">Coding agent guide</a>
         </div>
       </section>
 
@@ -1127,7 +1149,7 @@ function main() {
     if (entries.length && !existsSync(marker) && !oldBuild) {
       throw new Error(`Site output contains existing files: ${outDir}. Choose a new or empty directory.`);
     }
-    for (const name of ['index.html', 'registry.json', 'blocks', 'assets']) {
+    for (const name of ['index.html', 'registry.json', 'recipes.json', 'llms.txt', 'blocks', 'assets']) {
       rmSync(resolve(outDir, name), { recursive: true, force: true });
     }
   }
@@ -1138,6 +1160,10 @@ function main() {
 
   // Copy identical snapshot to /registry.json
   writeFileSync(resolve(outDir, 'registry.json'), rawRegistry, 'utf8');
+  writeFileSync(resolve(outDir, 'recipes.json'), JSON.stringify({ recipes: listRecipes(blockMap) }, null, 2) + '\n', 'utf8');
+  const agentGuide = readFileSync(resolve(REPO_ROOT, 'AGENTS.md'), 'utf8').replace(/^# [^\n]+\n+/, '');
+  writeFileSync(resolve(outDir, 'llms.txt'), '# GramBlocks\n\n> Editable Telegram Serverless source blocks and bot recipes.\n\n' +
+    '## Discovery\n\n- [Bot recipes](./recipes.json)\n- [Source registry](./registry.json)\n\n' + agentGuide, 'utf8');
 
   // Copy static brand, font, CSS, and JS assets
   cpSync(resolve(HERE, 'assets'), resolve(outDir, 'assets'), { recursive: true });

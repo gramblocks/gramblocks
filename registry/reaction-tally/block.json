@@ -1,0 +1,20 @@
+{
+  "id": "reaction-tally",
+  "name": "Reaction tally",
+  "description": "Count Telegram message reactions from individual updates or authoritative anonymous totals.",
+  "category": "community",
+  "version": "0.1.0",
+  "dependencies": [],
+  "integration": [
+    "Re-export gbReactionState. Call recordReaction({ db, event, updateId, anonymous }) from message_reaction or message_reaction_count. Pass updateId from the verified Telegram update envelope.",
+    "Use readReactionTally to read the latest totals. Set allowed updates and bot permissions for the reaction types you process."
+  ],
+  "sources": [
+    "https://core.telegram.org/bots/api#messagereactionupdated",
+    "https://core.telegram.org/bots/api#messagereactioncountupdated"
+  ],
+  "verification": [
+    "local",
+    "emulation"
+  ]
+}

@@ -2,18 +2,18 @@
 
 The install contract stays `schemaVersion: 1`. Categories stay `bot`, `mini-app`, `payments`, `data`, `community`, and `operations`. `block.json` does not gain keys in this pass. [catalogue-candidates.json](catalogue-candidates.json) is the inventory. Counts below are taken from that file.
 
-The catalogue contains **96** installable blocks. Twelve were integrated in Phase 1 and 40 in the first two Phase 2 waves. The original inventory and its research counts remain available in [catalogue-candidates.json](catalogue-candidates.json). `registry/` reflects what ships, and [verification.md](verification.md) records the evidence. The remaining 82 Phase 2 candidates and 55 Phase 3 candidates are backlog. [Assigned Phase 2 work](phase-2-launch-status.md)
+The catalogue contains **104** installable blocks. Phase 1 added twelve. Phase 2 has added 48, including eight added for the installable recipes. The original inventory and its research counts remain available in [catalogue-candidates.json](catalogue-candidates.json). `registry/` reflects what ships, and [verification.md](verification.md) records the evidence. The remaining 74 Phase 2 candidates and 55 Phase 3 candidates are backlog. [Assigned Phase 2 work](phase-2-launch-status.md)
 
 | | Count |
 | --- | ---: |
 | Founding catalogue | 44 |
 | Phase 1 integrated | 12 |
-| Phase 2 integrated | 40 |
-| Installable total | 96 |
-| Phase 2 backlog | 82 |
+| Phase 2 integrated | 48 |
+| Installable total | 104 |
+| Phase 2 backlog | 74 |
 | Phase 3 (host, provider, or verify-first) | 55 |
 
-The shipped catalogue has 24 community, 19 Mini App, 17 bot, 16 operations, 12 payments, and 8 data blocks. In the founding candidate inventory, 112 entries are workflows, 65 are primitives, and 12 are adapters.
+The shipped catalogue has 28 community, 19 Mini App, 19 bot, 16 operations, 12 payments, and 10 data blocks. In the founding candidate inventory, 112 entries are workflows, 65 are primitives, and 12 are adapters.
 
 A job count counts a record once per job, so the sum is larger than 189. The largest candidate jobs are messaging 36, payments 29, client-shell 23, access 16, and reliability 13. Three jobs are proposed for the future catalogue index only: `education` (5), `collaboration` (6), and `automation` (9). They are not CLI categories.
 
