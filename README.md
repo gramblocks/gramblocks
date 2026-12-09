@@ -8,20 +8,12 @@ Add an inline menu, a moderation workflow, a Mini App endpoint, or a Stars check
 
 ## Quick start
 
-Use Node.js 22.15 or newer. Clone GramBlocks and build the CLI tarball.
-
-```bash
-git clone https://github.com/gramblocks/gramblocks.git
-cd gramblocks
-npm pack
-```
-
-For a new Telegram project, run `npm create @tgcloud/bot my-bot` and open that directory.
+Use Node.js 22.15 or newer. For a new Telegram project, run `npm create @tgcloud/bot my-bot` and open that directory.
 
 In your Telegram project:
 
 ```bash
-npm install -D /path/to/gramblocks-cli-0.1.0.tgz
+npm install -D @gramblocks/cli
 npx --no -- gramblocks recipes
 npx --no -- gramblocks add @starter --dry-run
 npx --no -- gramblocks add @starter
@@ -76,7 +68,7 @@ npm run build
 npm run check:release
 ```
 
-Serve `dist/site/` to browse the catalogue and inspect source for all 104 blocks. The CLI is available as a tarball you build from the checkout. The verification record covers local and emulated checks. Live Telegram Serverless execution and real Stars transactions await access to a dedicated bot.
+Serve `dist/site/` to browse the catalogue and inspect source for all 104 blocks. Run `npm pack` in this checkout to test an unpublished change locally. The verification record covers local and emulated checks. Live Telegram Serverless execution and real Stars transactions await access to a dedicated bot.
 
 - [Block contract and contribution guide](docs/block-contract.md)
 - [Verification record](docs/verification.md)

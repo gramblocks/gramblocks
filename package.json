@@ -1,11 +1,16 @@
 {
   "name": "@gramblocks/cli",
   "version": "0.1.0",
-  "private": true,
   "description": "Install composable source blocks into Telegram Serverless projects",
   "type": "module",
   "license": "MIT",
   "repository": "github:gramblocks/gramblocks",
+  "homepage": "https://github.com/gramblocks/gramblocks#readme",
+  "keywords": ["telegram", "telegram-serverless", "telegram-mini-app", "telegram-stars", "bot", "source-registry"],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "engines": {
     "node": ">=22.15.0"
   },

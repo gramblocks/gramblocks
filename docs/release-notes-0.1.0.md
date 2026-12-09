@@ -1,6 +1,6 @@
 # GramBlocks 0.1.0 — Release notes and draft developer launch copy
 
-**Private release candidate.** Public release requires successful live verification and maintainer approval. [Release runbook](release.md)
+Install the first public CLI release with `npm install -D @gramblocks/cli`. The verification below covers local and emulated execution. [Release runbook](release.md)
 
 ---
 
@@ -30,7 +30,7 @@ GramBlocks is an independent, MIT-licensed source block registry and CLI for **T
 - **Verified (`local` & `emulation`)**:
   - `npm test` covers manifest/digest reproducibility, CLI install/update/drift/symlink safety, full-catalogue installation and restricted V8 module-boundary import checks (`sdk`, `sdk/db`, `sdk/api`, `sdk/fetch`, no Node globals), SQLite concurrency/CAS/idempotency tests, and adverse Stars payment/refund/usage tests using SDK-shaped substitutes.
   - The snapshot records `local` evidence for 104 blocks and `emulation` evidence for 89.
-  - Offline candidate validation (`node scripts/release-check.mjs`): verifies private tarball packing (`gramblocks-cli-0.1.0.tgz`), offline tarball install into an isolated `tgcloud` fixture, snapshot/website parity across `106` generated pages, relative subpath refs, and brand/font assets.
+  - Offline candidate validation (`node scripts/release-check.mjs`) verifies tarball packing, installation into an isolated `tgcloud` fixture, parity across 106 generated pages, relative links, and brand and font assets.
 - **Not yet verified (`live`)**:
   - `live` tier coverage is currently **`0/104` blocks**. Live execution against Telegram Serverless (`npm run test:live-smoke` with a dedicated `TGCLOUD_TOKEN`), real Mini App `initData` sessions, and live Telegram Stars checkout/settlement/refund flows have not yet been executed against a dedicated live bot.
 

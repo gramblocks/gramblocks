@@ -22,7 +22,7 @@ The [live verification runbook](live-verification.md) lists the exact access and
 
 ## Release controls
 
-The repository and local npm tarball use the same source. The package is marked `private` until publication is explicitly decided. `npm pack` creates a testable artifact without publishing. Check `npm pack --dry-run`, the CI jobs for Node 22.15.0 and the latest Node 22 and 24 releases, and the generated site before changing visibility or publishing a package. Set the package provenance and credentials in the release environment after the npm scope is confirmed. Keep test credentials out of deploy configuration.
+The repository and npm tarball use the same source. Use `npm pack` to build a test artifact. Check `npm pack --dry-run`, the CI jobs for Node 22.15.0 and the latest Node 22 and 24 releases, and the generated site before publishing a package version. Keep test credentials out of deploy configuration.
 
 Project source is MIT. Reused visual material is limited to Hanken Grotesk, distributed with the OFL notice in `site/assets/fonts/OFL.txt`. The SVG mark, wordmark, favicon, avatar, and social preview are original GramBlocks assets.
 

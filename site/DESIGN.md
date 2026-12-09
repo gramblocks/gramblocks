@@ -42,7 +42,7 @@
   - Works with JavaScript disabled (all catalog blocks, default explorer source, default dependency plan, full per-block source pages, and the mobile section links are in the static HTML). The `Menu` control is only shown when JS can open it.
   - With JavaScript enabled: the server-rendered explorer tabs are hydrated on load, then switch blocks/files with lazy per-block source. Search, category, and verification filters that exist in the snapshot sync to the URL. A tier with no blocks, including `live` when nothing is live-verified, is not offered. Dependency closure and file ownership use the same lexical ID order as the CLI. The mobile `Menu` toggle supports `Escape`. Clipboard copy uses `navigator.clipboard`, then a textarea `execCommand('copy')`, then visible text selection, with `aria-live="polite"` announcements.
   - Catalogue and opening tiles stay visible. There is no scroll-reveal gate and no opacity hold. Opening tiles may ease in with a short move only.
-- **Install guidance**: `npm pack` runs in the GramBlocks checkout. `npm install -D` of that tarball runs in the Telegram project directory, with `npm create @tgcloud/bot my-bot` as the reference for a new project. `gramblocks` commands are labeled as requiring the CLI to be installed. Copy does not imply publication on the public npm registry.
+- **Install guidance**. Run `npm install -D @gramblocks/cli` from the Telegram project directory. For a new project, start with `npm create @tgcloud/bot my-bot`. Block commands require the CLI installed in that project.
 
 ## Verification
 

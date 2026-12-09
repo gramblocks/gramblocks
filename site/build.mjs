@@ -17,6 +17,7 @@ import { collectSchemaTableExports } from '../lib/schema.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, '..');
+const INSTALL_CLI_CMD = 'npm install -D @gramblocks/cli';
 
 const CATEGORY_ORDER = ['payments', 'bot', 'mini-app', 'data', 'community', 'operations'];
 const CATEGORY_LABELS = {
@@ -97,13 +98,6 @@ function parseCliArgs(argv) {
     outDir: resolve(outDir),
     siteBase: normalizeSiteBase(siteBase),
   };
-}
-
-function readPackFilename() {
-  const pkg = JSON.parse(readFileSync(resolve(REPO_ROOT, 'package.json'), 'utf8'));
-  const slug = String(pkg.name || '').replace(/^@/, '').replaceAll('/', '-');
-  if (!slug || !pkg.version) throw new Error('package.json must include name and version for install examples');
-  return `${slug}-${pkg.version}.tgz`;
 }
 
 function escapeHtml(value) {
@@ -273,12 +267,10 @@ function renderFooter({ prefix }) {
   </footer>`;
 }
 
-function renderHomePage(snapshot, blockMap, dependentsMap, { siteBase = '', packFile } = {}) {
+function renderHomePage(snapshot, blockMap, dependentsMap, { siteBase = '' } = {}) {
   const blocks = snapshot.blocks || [];
   const recipes = listRecipes(blockMap);
   const tierCounts = verificationCounts(blocks);
-  const packName = packFile || readPackFilename();
-  const installTarballCmd = `npm install -D /path/to/${packName}`;
   const categoryCounts = new Map();
   for (const cat of CATEGORY_ORDER) categoryCounts.set(cat, 0);
   for (const b of blocks) {
@@ -536,23 +528,15 @@ function renderHomePage(snapshot, blockMap, dependentsMap, { siteBase = '', pack
         </div>
       </section>
 
-      <!-- Quick Local Pack Install Tile -->
-      <section class="tile tile-dark span-6" aria-labelledby="quick-pack-heading" data-rise style="--i:3">
+      <section class="tile tile-dark span-6" aria-labelledby="quick-install-heading" data-rise style="--i:3">
         <div style="display: grid; gap: 12px;">
-          <h2 id="quick-pack-heading">Local pack install</h2>
-          <p class="dark-muted">GramBlocks is not published to the public npm registry. Pack in the GramBlocks checkout, then install that tarball in the Telegram project.</p>
-        </div>
-        <div class="cmd-step">
-          <p class="cmd-requires">GramBlocks checkout</p>
-          <div class="cmd-box">
-            <code id="quick-pack-cmd">npm pack</code>
-            <button type="button" class="btn-copy" data-copy-target="quick-pack-cmd">Copy command</button>
-          </div>
+          <h2 id="quick-install-heading">Install the CLI</h2>
+          <p class="dark-muted">Use Node.js 22.15 or newer.</p>
         </div>
         <div class="cmd-step">
           <p class="cmd-requires">Telegram project directory. New bot: <code>npm create @tgcloud/bot my-bot</code></p>
           <div class="cmd-box">
-            <code id="quick-install-cmd">${escapeHtml(installTarballCmd)}</code>
+            <code id="quick-install-cmd">${escapeHtml(INSTALL_CLI_CMD)}</code>
             <button type="button" class="btn-copy" data-copy-target="quick-install-cmd">Copy command</button>
           </div>
         </div>
@@ -688,22 +672,14 @@ function renderHomePage(snapshot, blockMap, dependentsMap, { siteBase = '', pack
 
       <!-- Install Guidance & Contract Verification -->
       <section id="install" class="tile span-7" aria-labelledby="install-heading">
-        <h2 id="install-heading">Install via local pack</h2>
-        <p>GramBlocks is not published to the public npm registry. Pack the CLI in the GramBlocks checkout, then install that tarball in your Telegram Serverless project. Installed source stays in the project for you to edit.</p>
+        <h2 id="install-heading">Install from npm</h2>
+        <p>GramBlocks copies editable source into your Telegram Serverless project.</p>
         <ol class="step-list">
           <li>
-            <strong>Pack in the GramBlocks checkout</strong>
-            <p style="margin-top: 6px;">Run this in the GramBlocks repository. It writes a local tarball and does not publish.</p>
+            <strong>Install the CLI in the Telegram project</strong>
+            <p style="margin-top: 6px;">Start a new bot with <code>npm create @tgcloud/bot my-bot</code> if you need one. Run the install command in your Telegram project directory.</p>
             <div class="cmd-box-light" style="margin-top: 8px;">
-              <code id="step-pack-cmd">npm pack</code>
-              <button type="button" class="btn-copy btn-copy-light" data-copy-target="step-pack-cmd">Copy</button>
-            </div>
-          </li>
-          <li>
-            <strong>Install the tarball in the Telegram project</strong>
-            <p style="margin-top: 6px;">Run this in the project directory. Start a new bot with <code>npm create @tgcloud/bot my-bot</code> if you need one, then install the tarball from the checkout.</p>
-            <div class="cmd-box-light" style="margin-top: 8px;">
-              <code id="step-install-cmd">${escapeHtml(installTarballCmd)}</code>
+              <code id="step-install-cmd">${escapeHtml(INSTALL_CLI_CMD)}</code>
               <button type="button" class="btn-copy btn-copy-light" data-copy-target="step-install-cmd">Copy</button>
             </div>
           </li>
@@ -911,7 +887,7 @@ function renderBlockPage(block, index, snapshot, blockMap, dependentsMap, { site
       <section class="tile tile-dark span-5" aria-labelledby="install-block-heading" data-rise style="--i:1">
         <div style="display: grid; gap: 10px;">
           <h2 id="install-block-heading" style="font-size: var(--step-lead);">Install command</h2>
-          <p class="cmd-requires">Requires the GramBlocks CLI installed in the project. Pack it with <code>npm pack</code> in the GramBlocks checkout, then install the tarball in the Telegram project. See the <a href="../../index.html#install">install guide</a>.</p>
+          <p class="cmd-requires">Install <code>@gramblocks/cli</code> in your Telegram project. See the <a href="../../index.html#install">install guide</a>.</p>
           <div class="cmd-box">
             <code id="block-install-cmd">${escapeHtml(installCmd)}</code>
             <button type="button" class="btn-copy" data-copy-target="block-install-cmd">Copy command</button>
@@ -1096,7 +1072,7 @@ function renderBlocksIndexPage(snapshot, { siteBase = '' } = {}) {
 
 function main() {
   const { registryPath, outDir, siteBase } = parseCliArgs(process.argv.slice(2));
-  const siteOptions = { siteBase, packFile: readPackFilename() };
+  const siteOptions = { siteBase };
   if (!existsSync(registryPath)) {
     console.error(`Registry snapshot not found: ${registryPath}`);
     console.error('Run `npm run build:registry` first or pass --registry <path>.');

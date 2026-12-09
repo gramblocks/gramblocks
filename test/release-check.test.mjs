@@ -61,7 +61,7 @@ describe('offline release candidate rehearsal', () => {
     assert.equal(report.ok, true)
     assert.equal(report.offlineOnly, true)
     assert.equal(report.package.name, '@gramblocks/cli')
-    assert.equal(report.package.privatePreserved, true)
+    assert.equal(report.package.publishAccess, 'public')
     assert.ok(report.registry.blocks >= 56, `Expected at least 56 blocks, got ${report.registry.blocks}`)
     assert.ok(report.registry.files >= 103, `Expected at least 103 files, got ${report.registry.files}`)
     assert.ok(report.fixtureInstall.blocksInstalled >= 56, `Expected at least 56 blocks installed, got ${report.fixtureInstall.blocksInstalled}`)

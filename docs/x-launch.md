@@ -1,6 +1,6 @@
 # GramBlocks launch copy for X
 
-Use the first post when a shareable repository or catalogue URL is available. Replace `<link>` with that destination. Keep the pack-from-checkout wording while the package is private.
+Replace `<link>` with the public repository or catalogue URL before using this copy.
 
 ## Pinned post
 
@@ -13,7 +13,7 @@ Use the first post when a shareable repository or catalogue URL is available. Re
 ## Launch thread
 
 1. **Show the workflow.** “A support bot starts with intake, triage, and staff permissions. GramBlocks bundles those building blocks in `@support`. Here’s how to see exactly what goes into your project.”
-2. **Show the command.** “Install the local CLI, then run `gramblocks add @support --dry-run`. You get the dependency order and the files it would write. The installed JavaScript lives in your repo.”
+2. **Show the command.** “Run `npm install -D @gramblocks/cli`, then `npx --no -- gramblocks add @support --dry-run`. You get the dependency order and the files it would write. The installed JavaScript lives in your repo.”
 3. **Give people an agent prompt.** “Tell your coding agent: ‘Read GramBlocks’ AGENTS.md, pick the smallest recipe for [my bot], inspect the dry run, then wire and test the handlers offline.’”
 4. **Ask for one actionable reply.** “Which Telegram bot workflow is still a pain to build? Drop one job in the replies. I’m using those to prioritize the next recipes. <link>”
 

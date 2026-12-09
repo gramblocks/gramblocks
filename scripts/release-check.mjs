@@ -140,7 +140,9 @@ async function validatePackageManifest(rootDir) {
   const pkg = JSON.parse(await readFile(join(rootDir, 'package.json'), 'utf8'))
   assert.equal(pkg.name, '@gramblocks/cli', 'Expected scoped package name @gramblocks/cli')
   assert.match(pkg.version ?? '', SEMVER_PATTERN, 'Expected valid semver version')
-  assert.equal(pkg.private, true, 'Source package.json must keep "private": true during offline rehearsal')
+  assert.notEqual(pkg.private, true, 'Public package must permit npm publication')
+  assert.equal(pkg.publishConfig?.access, 'public', 'Expected public npm scope access')
+  assert.equal(pkg.publishConfig?.registry, 'https://registry.npmjs.org/', 'Expected the public npm registry')
   assert.equal(pkg.type, 'module', 'Expected ESM package type')
   assert.equal(pkg.license, 'MIT', 'Expected MIT license')
   assert.equal(pkg.repository, 'github:gramblocks/gramblocks', 'Expected github:gramblocks/gramblocks repository')
@@ -162,7 +164,7 @@ async function validatePackageManifest(rootDir) {
   return {
     name: pkg.name,
     version: pkg.version,
-    privatePreserved: pkg.private === true,
+    publishAccess: pkg.publishConfig.access,
     license: pkg.license,
     repository: pkg.repository,
     nodeEngine: pkg.engines.node,
@@ -212,7 +214,9 @@ async function validateTarball({ rootDir, pkg, packDir, snapshotBytes }) {
   const packedPkg = JSON.parse(packedPkgRaw)
   assert.equal(packedPkg.name, pkg.name)
   assert.equal(packedPkg.version, pkg.version)
-  assert.equal(packedPkg.private, true, 'Packed package.json must preserve private: true')
+  assert.notEqual(packedPkg.private, true, 'Packed package must permit npm publication')
+  assert.equal(packedPkg.publishConfig?.access, pkg.publishAccess)
+  assert.equal(packedPkg.publishConfig?.registry, 'https://registry.npmjs.org/')
 
   const packedSnapshotBytes = execFileSync('tar', ['-xOf', tarballPath, 'package/dist/registry.json'], {
     cwd: rootDir,
@@ -380,7 +384,7 @@ async function validateSiteConsistency({ rootDir, siteOutDir, snapshotPath, snap
     )
   }
 
-  assert.match(indexHtml, /not published to the public npm registry/i, 'Site must retain pre-release install qualifier while private')
+  assert.ok(indexHtml.includes('npm install -D @gramblocks/cli'), 'Site must document the public npm install command')
   assert.match(indexHtml, /<meta property="og:image" content="\.\/assets\/brand\/social-preview\.png">/)
 
   const callbackSource = snapshot.blocks
@@ -557,7 +561,7 @@ function formatHumanSummary(report) {
   const lines = [
     `GramBlocks offline release check: PASS`,
     `commit: ${report.commit ?? 'unknown'}`,
-    `package: ${report.package.name}@${report.package.version} (private=${report.package.privatePreserved}, license=${report.package.license})`,
+    `package: ${report.package.name}@${report.package.version} (access=${report.package.publishAccess}, license=${report.package.license})`,
     `registry: ${report.registry.blocks} blocks, ${report.registry.files} files, ${report.registry.bytes} B (${report.registry.gzipBytes} B gzip), sha256:${report.registry.sha256.slice(0, 12)}`,
     `tarball: ${report.tarball.filename} (${report.tarball.bytes} B, ${report.tarball.entryCount} entries, sha256:${report.tarball.sha256.slice(0, 12)})`,
     `fixture: installed ${report.fixtureInstall.blocksInstalled} blocks (${report.fixtureInstall.filesWritten} files), idempotent=${report.fixtureInstall.idempotentSecondPass}`,
