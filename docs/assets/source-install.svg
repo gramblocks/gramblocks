@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="160" viewBox="0 0 720 160" role="img" aria-labelledby="title desc">
+  <title id="title">From source registry to Telegram project</title>
+  <desc id="desc">Inspect a block, install its editable source, then wire that source into a native Telegram handler, task, or endpoint.</desc>
+  <rect width="720" height="160" rx="14" fill="#232323"/>
+  <g fill="none" stroke-width="1.5">
+    <rect x="20" y="23" width="202" height="114" rx="9" stroke="#626762"/>
+    <rect x="259" y="23" width="202" height="114" rx="9" stroke="#a1ffcb"/>
+    <rect x="498" y="23" width="202" height="114" rx="9" stroke="#626762"/>
+    <path d="M230 80H251M246 75L251 80L246 85M469 80H490M485 75L490 80L485 85" stroke="#a1ffcb" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g fill="#fff" font-family="system-ui, sans-serif" font-size="22" font-weight="700">
+    <text x="38" y="66">Inspect</text>
+    <text x="277" y="66">Install</text>
+    <text x="516" y="66">Wire</text>
+  </g>
+  <g fill="#cdd4ce" font-family="system-ui, sans-serif" font-size="16">
+    <text x="38" y="96">Files and dependencies</text>
+    <text x="277" y="96">Editable JavaScript</text>
+    <text x="516" y="96">Telegram handlers</text>
+  </g>
+</svg>
