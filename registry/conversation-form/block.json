@@ -1,15 +1,15 @@
 {
   "id": "conversation-form",
   "name": "Conversation form",
-  "description": "Multi-step Telegram form on optimistic-session. A stale step callback is rejected, two chats for one user stay isolated, cancel and TTL clear the step, and bad input does not advance.",
+  "description": "Multi-step Telegram form on optimistic-session. Old choice and cancel buttons cannot affect a restarted form, two chats for one user stay isolated, cancel and TTL clear the step, and bad input does not advance.",
   "category": "bot",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "dependencies": ["optimistic-session", "callback-router"],
   "integration": [
-    "Install optimistic-session and callback-router first so tgcloud/lib/gramblocks/optimistic-session.js and callback-router.js are on disk. This block stores steps in gb_sessions and does not add a table.",
+    "Install optimistic-session and callback-router first so tgcloud/lib/gramblocks/optimistic-session.js and callback-router.js are on disk. This block stores steps in gb_sessions. After upgrading optimistic-session, review and apply its additive revision column migration before using the form.",
     "Copy tgcloud/lib/gramblocks/conversation-form.js into the project. Define the form with defineConversationForm({ formId, ttlMs, steps }) and start it with startConversation({ db, form, chatId: message.chat.id, userId: message.from.id, now }). Submit text replies with submitConversationText({ db, form, chatId, userId, text, now }).",
-    "Register routes with registerConversationRoutes(router, { db, form, now }) on a callback-router instance. Attach buildStepKeyboard(form, stepId) as reply_markup. Choice buttons are encodeStepCallback(form, stepId, choiceId); cancel is encodeCancelCallback(form).",
-    "Handle outcomes from those calls. completed returns the answers and clears the row, so persist answers in your handler. rejected with reason stale_step means the button step does not match the stored step. invalid means the input was refused and the step did not change. cancelled and expired mean the row is gone. Scope is conversationScope(formId, chatId) plus the user id, so one user in two chats does not share a step."
+    "Register routes with registerConversationRoutes(router, { db, form, now }) on a callback-router instance. Attach buildStepKeyboard(form, state.stepId, state.version) as reply_markup, using the state returned by the form. Pass the same version to encodeStepCallback(form, stepId, choiceId, version) and encodeCancelCallback(form, version) when rendering individual buttons. On upgrade, render a fresh keyboard from readConversation because legacy callbacks carry no version.",
+    "Handle outcomes from those calls. completed returns the answers and clears the row, so persist answers in your handler. rejected with reason stale_step means the button belongs to a previous state. If registering multiple forms on one router, give each form unique stepRoute and cancelRoute names. Conflict means another handler changed the form first. Reload before continuing. invalid means the input was refused and the step did not change. cancelled and expired mean the row is gone. Scope is conversationScope(formId, chatId) plus the user id, so one user in two chats does not share a step."
   ],
   "sources": [
     "https://grammy.dev/plugins/conversations",

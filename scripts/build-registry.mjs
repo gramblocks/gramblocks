@@ -2,6 +2,7 @@ import { lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { indexSnapshot, schemaVersion, sha256, validDestination, validId, validateManifest } from '../lib/registry.js'
+import { collectSchemaTableExports } from '../lib/schema.js'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const compare = (left, right) => (left < right ? -1 : left > right ? 1 : 0)
@@ -39,6 +40,7 @@ export async function buildRegistry(directory) {
   blocks.sort((left, right) => compare(left.id, right.id))
   const snapshot = { schemaVersion, blocks }
   indexSnapshot(snapshot)
+  collectSchemaTableExports(blocks.flatMap(block => block.files))
   return snapshot
 }
 

@@ -22,6 +22,10 @@ const EXPECTED_TARBALL_ENTRIES = [
   'package/README.md',
   'package/bin/gramblocks.js',
   'package/dist/registry.json',
+  'package/fixtures/starter/tgcloud/handlers/callback_query.js',
+  'package/fixtures/starter/tgcloud/handlers/message.js',
+  'package/fixtures/starter/tgcloud/lib/help-menu.js',
+  'package/fixtures/starter/tgcloud/tasks/sync_commands.js',
   'package/lib/cli/index.js',
   'package/lib/registry.js',
   'package/package.json',
@@ -268,10 +272,17 @@ async function validateFixtureInstall({ fixtureDir, tarballPath, pkg, snapshot }
   assert.ok(starter)
   const recipePreview = JSON.parse(runInstalled(['add', '@starter', '--dry-run', '--json']))
   assert.deepEqual(recipePreview.plan, starter.plan)
+  assert.deepEqual(recipePreview.schemaExports, starter.schemaExports)
+  const support = recipes.find(recipe => recipe.id === 'support')
+  const supportPreview = JSON.parse(runInstalled(['add', '@support', '--dry-run', '--json']))
+  assert.ok(support.schemaExports.length > 0)
+  assert.deepEqual(supportPreview.schemaExports, support.schemaExports)
 
   const viewed = JSON.parse(runInstalled(['view', 'stars-checkout-bridge', '--json']))
   assert.equal(viewed.id, 'stars-checkout-bridge')
   assert.ok(Array.isArray(viewed.files) && viewed.files.length > 0)
+  assert.ok(viewed.files.every(file => !file.path.startsWith('tgcloud/endpoints/')))
+  assert.ok(viewed.schemaExports.some(item => item.symbol === 'gbStarsOrders'))
 
   const dryRun = JSON.parse(runInstalled(['add', 'inline-menu', '--dry-run', '--json']))
   assert.equal(dryRun.ok, true)

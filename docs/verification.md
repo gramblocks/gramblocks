@@ -28,7 +28,9 @@ Project source is MIT. Reused visual material is limited to Hanken Grotesk, dist
 
 ## Current candidate
 
-The registry contains 104 blocks and 176 source files. All 104 have `local` evidence, and 89 have `emulation` evidence. The offline release rehearsal installs the packed catalogue twice, checks 106 generated pages, and verifies subpath hosting. The additive fixture has 38 active block table exports and 37 staged exports, plus a migration sentinel. The packed CLI and website publish the same recipe plans. The starter fixture tests /start and keyboard removal with an SDK substitute. Live Telegram execution, native Mini App authentication, migrations, and real Stars transactions require a dedicated bot. [Live verification runbook](live-verification.md)
+The registry contains 104 blocks and 175 source files. All 104 have `local` evidence, and 89 have `emulation` evidence. The offline release rehearsal installs the packed catalogue twice, checks 106 generated pages, and verifies subpath hosting. The additive fixture has 38 active block table exports and 37 staged exports, plus a migration sentinel. The packed CLI and website publish the same recipe plans. The starter fixture installs the three-block recipe and exercises native message, callback and command-menu task wiring with an SDK substitute. Live Telegram execution, native Mini App authentication, migrations, and real Stars transactions require a dedicated bot. [Live verification runbook](live-verification.md)
+
+The architecture audit ran all 355 tests on Node 22.15.0, 22.23.5, 24.23.0, and 26.14.0. A separate SQLite rehearsal added the nullable session revision column to the old table and verified that its existing state survived. A fresh official scaffold accepted the packed starter, and the official CLI recognized its two update handlers, library modules, and command-menu task offline. [Architecture audit](foundation.md#template-comparison-and-architecture-audit)
 
 ## Founding build results
 

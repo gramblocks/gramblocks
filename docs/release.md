@@ -1,6 +1,6 @@
 # Release runbook
 
-`gramblocks/gramblocks` and `@gramblocks/cli` remain private during the release rehearsal. Record the exact candidate commit with its verification results before approval.
+`gramblocks/gramblocks` hosts the public source. `@gramblocks/cli` is available as a local tarball during the release rehearsal. Record the exact candidate commit with its verification results before approving a package release.
 
 ## Package and repository identity
 
@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | npm scope | `@gramblocks` | Verified owned by `sea-deep` ([foundation.md](foundation.md)) |
 | Scoped npm package | `@gramblocks/cli` (`0.1.0`, bin `gramblocks` -> `bin/gramblocks.js`) | `"private": true`, zero runtime npm dependencies, Node `>=22.15.0`, MIT |
-| GitHub repository | `gramblocks/gramblocks` (`github:gramblocks/gramblocks`) | Private repository |
+| GitHub repository | `gramblocks/gramblocks` (`github:gramblocks/gramblocks`) | Public source |
 | Static site artifact | `dist/site/` (built by `npm run build`) | Offline build only; not deployed |
 
 Only `@gramblocks/cli` is planned under the `@gramblocks` scope. Do not invent or publish additional `@gramblocks/*` packages without a separate scope decision.
@@ -28,12 +28,12 @@ Pass `--json` to `node scripts/release-check.mjs --json` for a machine-readable 
 
 1. **Manifest and privacy guard**: Verifies `@gramblocks/cli` metadata, MIT `LICENSE`, `README.md`, zero runtime dependencies, and preserved `"private": true` in `package.json`.
 2. **Snapshot reproducibility**. Rebuilds `registry/` via `scripts/build-registry.mjs` and checks byte-for-byte parity with `dist/registry.json`. The report derives the block and file counts from the snapshot.
-3. **Private tarball validation**: Runs `npm pack --json --silent --pack-destination <tmp>`, inspects `tar -tf` entries against the allowlist (`bin/`, `lib/`, `dist/registry.json`, `LICENSE`, `README.md`, `package.json`), rejects leaked source/test/config paths, and verifies `package/dist/registry.json` inside the `.tgz` matches `dist/registry.json` byte-for-byte.
+3. **Private tarball validation**: Runs `npm pack --json --silent --pack-destination <tmp>`, inspects `tar -tf` entries against the allowlist (`bin/`, `lib/`, `dist/registry.json`, the starter example source files, `LICENSE`, `README.md`, `package.json`), rejects leaked source/test/config paths, and verifies `package/dist/registry.json` inside the `.tgz` matches `dist/registry.json` byte-for-byte.
 4. **Isolated `tgcloud` fixture install**: Installs the packed `.tgz` via `npm install --offline --no-audit --no-fund --save-dev` into a temporary `tgcloud` project containing existing `tgcloud/handlers/message.js` and `tgcloud/schema.js`, runs `npx --no -- gramblocks --version`, `list --json`, `view`, `add --dry-run`, full-catalogue `add`, `status --json`, and idempotent repeat `add`.
 5. **Website and subpath consistency**. Builds the site into an isolated directory, checks the registry, embedded discovery data and source assets, and resolves relative links on every generated page. A second build verifies canonical URLs and social preview metadata with an HTTPS subpath.
 6. **Brand and social asset bytes**: Validates byte equality, PNG IHDR dimensions (`social-preview.png` `1200x630`, `avatar.png` `512x512`), static SVG structure (`favicon.svg`, `logo-mark.svg`, `logo-wordmark.svg`), and self-hosted Hanken Grotesk font files + `OFL.txt`.
 
-Complete the scoped [live verification runbook](live-verification.md) before requesting public release approval. Keep `TGCLOUD_TOKEN` in the test environment, outside the repository and release configuration.
+Complete the scoped [live verification runbook](live-verification.md) before requesting approval for the package release. Keep `TGCLOUD_TOKEN` in the test environment, outside the repository and release configuration.
 
 ## Approval gates before launch
 
@@ -49,7 +49,7 @@ Do not change repository visibility, enable release workflows, publish to npm, o
 
 - Audit commit history and working tree for stray secrets, tokens, or local artifacts (`.env*`, `.tgcloud/`, `*.tgz`).
 - Confirm `LICENSE` (MIT) and `site/assets/fonts/OFL.txt` (SIL OFL 1.1) are intact.
-- Flip `github.com/gramblocks/gramblocks` from **Private** to **Public** only when ready for source inspection, public GitHub Pages hosting, and npm provenance attestations.
+- Confirm the public default branch points at the verified source. Approve GitHub Pages and npm publication through their own gates.
 
 ### 3. npm Trusted Publishing bootstrap and key approval gate
 

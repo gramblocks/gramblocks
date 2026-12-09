@@ -3,13 +3,13 @@
   "name": "Optimistic session",
   "description": "Versioned per-user session state with compare-and-swap saves so concurrent Telegram updates cannot silently overwrite each other.",
   "category": "data",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "dependencies": [],
   "integration": [
-    "Copy tgcloud/lib/gramblocks/optimistic-session.js and optimistic-session-schema.js; re-export gbSessions from tgcloud/schema.js and migrate.",
+    "Re-export gbSessions from optimistic-session-schema.js in tgcloud/schema.js and apply the reviewed migration. Updating from 0.1.x adds a nullable revision column. Apply the migration before processing session writes with the updated block.",
     "In a wizard step: const session = await loadSession({ db, scope: 'onboarding', userId: message.from.id }) ?? (await createSession({ db, scope: 'onboarding', userId: message.from.id, state: { step: 'name' } })).",
     "After mutating state locally: const saved = await saveSession({ db, scope, userId, expectedVersion: session.version, state: nextState }); if (saved.outcome === 'conflict') reload and reapply.",
-    "Clear with clearSession when the flow finishes."
+    "Treat version as opaque. Existing rows return their legacy numeric version until the first write, and new writes return a string. Use clearSession with expectedVersion when deleting state that you read earlier."
   ],
   "sources": [
     "https://core.telegram.org/bots/serverless",

@@ -477,8 +477,8 @@
 
     if (resolverSchemas) {
       resolverSchemas.textContent = schemas.length
-        ? `Schema exports to re-export in tgcloud/schema.js: ${schemas.map((s) => s.symbol).join(', ')}`
-        : 'Schema exports: none required for this install plan.';
+        ? `Available table exports for tgcloud/schema.js: ${schemas.map((s) => s.symbol).join(', ')}`
+        : 'This install plan provides no table exports.';
     }
 
     const cmd = `npx --no -- gramblocks add ${rootId}`;

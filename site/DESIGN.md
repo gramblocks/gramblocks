@@ -28,7 +28,7 @@
 ## Brand Identity & Independence
 
 - GramBlocks is an independent open-source project unaffiliated with Telegram.
-- **Mark**: Original interlocking block geometry on a 3×3 modular grid (`#232323` / `#ffffff` outer bracket, `#a1ffcb` interlocking mint block, and unit square), strictly avoiding Telegram's paper-plane emblem and brand blue.
+- **Mark**. A white chat bubble and a mint source block interlock on charcoal. The stepped gap preserves both silhouettes at favicon size. The avatar uses a full-bleed field for circular crops, and the wordmark outlines use Hanken Grotesk.
 - **Committed brand assets** (`site/assets/brand/`): `logo-mark.svg`, `logo-wordmark.svg`, `favicon.svg`, `social-preview.png` (`1200×630`), and `avatar.png` (`512×512`).
 
 ## Architecture & Progressive Enhancement

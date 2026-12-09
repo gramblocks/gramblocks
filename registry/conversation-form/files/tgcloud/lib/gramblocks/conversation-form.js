@@ -3,7 +3,7 @@
  *
  * Sessions live in optimistic-session, keyed by conversationScope(formId, chatId)
  * and the Telegram user id. Choice and cancel buttons are callback-router
- * payloads. A callback whose step id is not the stored step is rejected.
+ * payloads. The version in each button binds it to the state that rendered it.
  * Invalid text or an unknown choice does not write a new step. Cancel and an
  * expired TTL delete the row.
  */
@@ -97,13 +97,14 @@ export function defineConversationForm(spec) {
     steps.push(step);
   }
 
+  const sampleVersion = "a".repeat(32);
   for (const step of steps) {
     if (step.type !== "choice") continue;
     for (const choice of step.choices) {
-      encodeCallbackData(stepRoute, `${formId}|${step.id}|${choice.id}`);
+      encodeCallbackData(stepRoute, `${sampleVersion}|${choice.id}`);
     }
   }
-  encodeCallbackData(cancelRoute, formId);
+  encodeCallbackData(cancelRoute, sampleVersion);
 
   return Object.freeze({
     formId,
@@ -133,24 +134,26 @@ export function conversationScope(formId, chatId) {
  * @param {ConversationForm} form
  * @param {string} stepId
  * @param {string} choiceId
+ * @param {string | number} version Version of the displayed form state.
  * @returns {string}
  */
-export function encodeStepCallback(form, stepId, choiceId) {
+export function encodeStepCallback(form, stepId, choiceId, version) {
   assertForm(form);
   const step = form.stepById.get(stepId);
   if (!step || step.type !== "choice" || !step.choiceIds.has(choiceId)) {
     throw new Error("choice is not on this step");
   }
-  return encodeCallbackData(form.stepRoute, `${form.formId}|${stepId}|${choiceId}`);
+  return encodeCallbackData(form.stepRoute, `${buttonVersion(version)}|${choiceId}`);
 }
 
 /**
  * @param {ConversationForm} form
+ * @param {string | number} version Version of the displayed form state.
  * @returns {string}
  */
-export function encodeCancelCallback(form) {
+export function encodeCancelCallback(form, version) {
   assertForm(form);
-  return encodeCallbackData(form.cancelRoute, form.formId);
+  return encodeCallbackData(form.cancelRoute, buttonVersion(version));
 }
 
 /**
@@ -158,9 +161,10 @@ export function encodeCancelCallback(form) {
  *
  * @param {ConversationForm} form
  * @param {string} stepId
+ * @param {string | number} version Version of the displayed form state.
  * @returns {{ inline_keyboard: { text: string, callback_data: string }[][] }}
  */
-export function buildStepKeyboard(form, stepId) {
+export function buildStepKeyboard(form, stepId, version) {
   assertForm(form);
   const step = form.stepById.get(stepId);
   if (!step) throw new Error("unknown step");
@@ -168,10 +172,10 @@ export function buildStepKeyboard(form, stepId) {
   const rows = [];
   if (step.type === "choice") {
     for (const choice of step.choices) {
-      rows.push([{ text: choice.label, callback_data: encodeStepCallback(form, stepId, choice.id) }]);
+      rows.push([{ text: choice.label, callback_data: encodeStepCallback(form, stepId, choice.id, version) }]);
     }
   }
-  rows.push([{ text: "Cancel", callback_data: encodeCancelCallback(form) }]);
+  rows.push([{ text: "Cancel", callback_data: encodeCancelCallback(form, version) }]);
   return { inline_keyboard: rows };
 }
 
@@ -190,6 +194,7 @@ export async function startConversation(options) {
   if (loaded.kind === "active") {
     return viewOf(options.form, loaded, "already_active");
   }
+  if (loaded.kind === "conflict") return terminalView(loaded);
   const state = {
     formId: options.form.formId,
     chatId: options.chatId,
@@ -219,7 +224,7 @@ export async function startConversation(options) {
     stepId: state.stepId,
     prompt: options.form.steps[0].prompt,
     answers: {},
-    version: 1,
+    version: created.version,
     expiresAt: state.expiresAt,
   };
 }
@@ -251,17 +256,11 @@ export async function readConversation(options) {
 export async function cancelConversation(options) {
   assertCall(options);
   const loaded = await loadActive(options);
-  if (loaded.kind === "expired") {
-    return { outcome: "expired", cleared: true, stepId: null };
-  }
   if (loaded.kind === "absent") {
     return { outcome: "absent", cleared: false, stepId: null };
   }
-  if (loaded.kind !== "active") {
-    return { outcome: "rejected", reason: "bad_input", cleared: true, stepId: null };
-  }
-  await clearSession({ db: options.db, scope: loaded.scope, userId: loaded.userId });
-  return { outcome: "cancelled", cleared: true, stepId: null };
+  if (loaded.kind !== "active") return terminalView(loaded);
+  return clearLoaded(options.db, loaded);
 }
 
 /**
@@ -285,8 +284,7 @@ export async function submitConversationText(options) {
 }
 
 /**
- * Apply one callback_query payload. A step id other than the stored step
- * is rejected and does not write. Unknown choices are refused the same way.
+ * Apply one callback_query payload against the exact version displayed to its actor.
  *
  * @param {object} options
  * @param {SdkDb} options.db
@@ -314,28 +312,20 @@ export async function applyConversationCallback(options) {
   }
 
   const call = { db: options.db, form, chatId, userId, now: options.now };
-  if (decoded.route === form.cancelRoute) {
-    if (decoded.payload !== form.formId) {
-      return { outcome: "rejected", reason: "form_mismatch", stepId: null };
-    }
-    return cancelConversation(call);
-  }
-  if (decoded.route !== form.stepRoute) {
+  const cancelling = decoded.route === form.cancelRoute;
+  if (!cancelling && decoded.route !== form.stepRoute) {
     return { outcome: "rejected", reason: "unknown_route", stepId: null };
-  }
-
-  const parsed = parseStepPayload(decoded.payload);
-  if (!parsed || parsed.formId !== form.formId) {
-    const loaded = await loadActive(call);
-    const early = terminalView(loaded);
-    if (early) return early;
-    return invalidView(form, loaded);
   }
 
   const loaded = await loadActive(call);
   const early = terminalView(loaded);
   if (early) return early;
-  if (parsed.stepId !== loaded.state.stepId) {
+  const [version, choice, extra] = decoded.payload.split("|");
+  const validChoice = cancelling ? choice === undefined : extra === undefined && TOKEN_RE.test(choice ?? "");
+  if (!validButtonVersion(version) || !validChoice) {
+    return invalidView(form, loaded);
+  }
+  if (version !== String(loaded.version)) {
     return {
       outcome: "rejected",
       reason: "stale_step",
@@ -345,12 +335,20 @@ export async function applyConversationCallback(options) {
       version: loaded.version,
     };
   }
+  if (cancelling) return clearLoaded(options.db, loaded);
 
-  const step = form.stepById.get(parsed.stepId);
-  if (!step || step.type !== "choice" || !step.choiceIds.has(parsed.choiceId)) {
+  const step = form.stepById.get(loaded.state.stepId);
+  if (step.type !== "choice" || !step.choiceIds.has(choice)) {
     return invalidView(form, loaded);
   }
-  return commitAdvance(options.db, form, loaded, parsed.choiceId, options.now);
+  return commitAdvance(options.db, form, loaded, choice, options.now);
+}
+
+async function clearLoaded(db, loaded) {
+  const { cleared } = await clearSession({
+    db, scope: loaded.scope, userId: loaded.userId, expectedVersion: loaded.version,
+  });
+  return { outcome: cleared ? "cancelled" : "conflict", cleared, stepId: null };
 }
 
 /**
@@ -453,7 +451,7 @@ function defineChoiceStep(raw) {
 
 /**
  * @param {ConversationForm} form
- * @param {{ kind: 'active', state: StoredState, version: number }} loaded
+ * @param {{ kind: 'active', state: StoredState, version: string | number }} loaded
  * @param {string} outcome
  */
 function viewOf(form, loaded, outcome) {
@@ -470,7 +468,7 @@ function viewOf(form, loaded, outcome) {
 
 /**
  * @param {ConversationForm} form
- * @param {{ state: StoredState, version: number }} loaded
+ * @param {{ state: StoredState, version: string | number }} loaded
  */
 function invalidView(form, loaded) {
   const current = viewOf(form, loaded, "invalid");
@@ -482,6 +480,7 @@ function invalidView(form, loaded) {
  */
 function terminalView(loaded) {
   if (loaded.kind === "active") return null;
+  if (loaded.kind === "conflict") return { outcome: "conflict", cleared: false, stepId: null };
   if (loaded.kind === "expired") return { outcome: "expired", cleared: true, stepId: null };
   if (loaded.kind === "absent") return { outcome: "absent", stepId: null };
   return { outcome: "rejected", reason: "bad_input", cleared: true, stepId: null };
@@ -490,7 +489,7 @@ function terminalView(loaded) {
 /**
  * @param {SdkDb} db
  * @param {ConversationForm} form
- * @param {{ scope: string, userId: number, version: number, state: StoredState }} loaded
+ * @param {{ scope: string, userId: number, version: string | number, state: StoredState }} loaded
  * @param {string} value
  * @param {number | (() => number)} [now]
  */
@@ -571,13 +570,9 @@ async function loadActive(options) {
   const row = await loadSession({ db: options.db, scope, userId: options.userId });
   if (!row) return { kind: "absent" };
   const state = parseStored(row.state, options.form, options.chatId);
-  if (!state) {
-    await clearSession({ db: options.db, scope, userId: options.userId });
-    return { kind: "corrupt" };
-  }
-  if (now >= state.expiresAt) {
-    await clearSession({ db: options.db, scope, userId: options.userId });
-    return { kind: "expired" };
+  if (!state || now >= state.expiresAt) {
+    const { cleared } = await clearSession({ db: options.db, scope, userId: options.userId, expectedVersion: row.version });
+    return { kind: cleared ? (state ? "expired" : "corrupt") : "conflict" };
   }
   return { kind: "active", state, version: row.version, scope, userId: options.userId };
 }
@@ -623,17 +618,14 @@ function normalizeText(step, raw) {
   return text;
 }
 
-/**
- * @param {string} payload
- * @returns {{ formId: string, stepId: string, choiceId: string } | null}
- */
-function parseStepPayload(payload) {
-  if (typeof payload !== "string") return null;
-  const parts = payload.split("|");
-  if (parts.length !== 3) return null;
-  const [formId, stepId, choiceId] = parts;
-  if (!TOKEN_RE.test(formId) || !TOKEN_RE.test(stepId) || !TOKEN_RE.test(choiceId)) return null;
-  return { formId, stepId, choiceId };
+function validButtonVersion(value) {
+  return /^(?:[0-9a-f]{32}|[1-9][0-9]{0,15})$/.test(value);
+}
+
+function buttonVersion(value) {
+  const version = String(value);
+  if (!validButtonVersion(version)) throw new TypeError("form buttons require the displayed form version");
+  return version;
 }
 
 /**

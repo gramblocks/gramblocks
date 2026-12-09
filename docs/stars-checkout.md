@@ -34,7 +34,7 @@ export { gbStarsRefunds } from './lib/gramblocks/stars_refunds_schema.js'
 
 ## Checkout and settlement
 
-Wire `tgcloud/endpoints/gramblocks_stars_checkout.js` to your catalogue. Use the verified platform context. Send an opaque retry key scoped to the checkout attempt from the browser and reuse it for retries of that attempt.
+Create the app-owned endpoint `tgcloud/endpoints/gramblocks_stars_checkout.js`. It imports your catalogue and passes the verified platform context to the checkout block. Send an opaque retry key scoped to the checkout attempt from the browser and reuse it for retries of that attempt.
 
 ```js
 import { catalog } from '../lib/catalog.js'
@@ -42,6 +42,8 @@ import { handleCheckoutEndpoint } from '../lib/gramblocks/stars_checkout.js'
 
 export default (input, ctx) => handleCheckoutEndpoint(input, ctx, { catalog })
 ```
+
+When upgrading from checkout bridge 0.1.x, replace an old unconfigured endpoint with the wrapper above and remove any calls to `configureStarsCheckout`. The installer preserves the retired path. To transfer it to app ownership while keeping the same RPC name, temporarily move your wrapper outside `tgcloud/`, run `gramblocks update stars-checkout-bridge` to drop the retired lock entry, and restore your wrapper before deploying. If you choose a new endpoint name, pass it as `endpoint` to `startStarsCheckout`.
 
 In `tgcloud/handlers/pre_checkout_query.js`, compose the checkout handler for payloads issued by your GramBlocks catalogue. Respond within Telegram's 10-second deadline. On a failed or ambiguous checkout, reconcile the original order before offering a replacement invoice. [Bot API pre-checkout](https://core.telegram.org/bots/api#answerprecheckoutquery)
 

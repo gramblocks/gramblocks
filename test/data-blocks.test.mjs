@@ -369,15 +369,30 @@ describe("optimistic-session", () => {
     assert.equal(second.outcome, "conflict");
     const final = await loadSession({ db, scope: "wiz", userId: 7 });
     assert.deepEqual(final.state, { step: 2 });
-    assert.equal(final.version, 2);
+    assert.equal(final.version, first.version);
+    assert.notEqual(final.version, a.version);
   });
 
   it("clearSession isolates by version when requested", async () => {
-    await createSession({ db, scope: "wiz", userId: 1, state: {}, now: 1 });
+    const { version } = await createSession({ db, scope: "wiz", userId: 1, state: {}, now: 1 });
     const miss = await clearSession({ db, scope: "wiz", userId: 1, expectedVersion: 9 });
     assert.equal(miss.cleared, false);
-    const ok = await clearSession({ db, scope: "wiz", userId: 1, expectedVersion: 1 });
+    const ok = await clearSession({ db, scope: "wiz", userId: 1, expectedVersion: version });
     assert.equal(ok.cleared, true);
+  });
+
+  it("accepts a legacy version once and fences it after delete and recreate", async () => {
+    const key = { db, scope: "wiz", userId: 1 };
+    await db.run("INSERT INTO gb_sessions (scope, user_id, state_json, version, updated_at) VALUES ('wiz', 1, '{}', 7, 1)");
+    assert.equal((await loadSession(key)).version, 7);
+    const saved = await saveSession({ ...key, expectedVersion: 7, state: { step: 2 }, now: 2 });
+    assert.equal(saved.outcome, "saved");
+    assert.equal((await saveSession({ ...key, expectedVersion: 7, state: {} })).outcome, "conflict");
+    assert.equal((await clearSession({ ...key, expectedVersion: saved.version })).cleared, true);
+    const recreated = await createSession({ ...key, state: { step: 1 }, now: 2 });
+    assert.equal((await saveSession({ ...key, expectedVersion: saved.version, state: { step: 3 } })).outcome, "conflict");
+    assert.equal((await clearSession({ ...key, expectedVersion: saved.version })).cleared, false);
+    assert.equal((await loadSession(key)).version, recreated.version);
   });
 });
 

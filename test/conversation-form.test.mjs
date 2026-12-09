@@ -176,9 +176,9 @@ describe("conversation-form", () => {
     assert.equal(started.outcome, "started");
     assert.equal(started.stepId, "item");
 
-    const keyboard = formApi.buildStepKeyboard(form, "item");
+    const keyboard = formApi.buildStepKeyboard(form, "item", started.version);
     const tea = keyboard.inline_keyboard[0][0].callback_data;
-    assert.equal(tea, formApi.encodeStepCallback(form, "item", "tea"));
+    assert.equal(tea, formApi.encodeStepCallback(form, "item", "tea", started.version));
     assert.equal(routerApi.validateCallbackData(tea).ok, true);
 
     const advanced = await press(chatA, tea);
@@ -187,7 +187,7 @@ describe("conversation-form", () => {
     assert.equal(advanced.answers.item, "tea");
 
     const beforeStale = await formApi.readConversation(call(chatA));
-    const stale = await press(chatA, formApi.encodeStepCallback(form, "item", "cake"));
+    const stale = await press(chatA, formApi.encodeStepCallback(form, "item", "cake", started.version));
     assert.equal(stale.outcome, "rejected");
     assert.equal(stale.reason, "stale_step");
     assert.equal(stale.stepId, "size");
@@ -204,7 +204,7 @@ describe("conversation-form", () => {
     assert.equal(afterStale.version, beforeStale.version);
     assert.deepEqual(afterStale.answers, { item: "tea" });
 
-    const current = await press(chatA, formApi.encodeStepCallback(form, "size", "s"));
+    const current = await press(chatA, formApi.encodeStepCallback(form, "size", "s", advanced.version));
     assert.equal(current.outcome, "advanced");
     assert.equal(current.stepId, "note");
     assert.deepEqual(current.answers, { item: "tea", size: "s" });
@@ -221,7 +221,7 @@ describe("conversation-form", () => {
     assert.equal(first.stepId, "item");
     assert.equal(second.stepId, "item");
 
-    await press(chatA, formApi.encodeStepCallback(form, "item", "tea"));
+    await press(chatA, formApi.encodeStepCallback(form, "item", "tea", first.version));
     const privateChat = await formApi.readConversation(call(chatA));
     const groupChat = await formApi.readConversation(call(chatB));
     assert.equal(privateChat.stepId, "size");
@@ -229,7 +229,7 @@ describe("conversation-form", () => {
     assert.equal(groupChat.stepId, "item");
     assert.deepEqual(groupChat.answers, {});
 
-    await press(chatB, formApi.encodeStepCallback(form, "item", "cake"));
+    await press(chatB, formApi.encodeStepCallback(form, "item", "cake", second.version));
     const privateAfter = await formApi.readConversation(call(chatA));
     const groupAfter = await formApi.readConversation(call(chatB));
     assert.deepEqual(privateAfter.answers, { item: "tea" });
@@ -237,7 +237,7 @@ describe("conversation-form", () => {
     assert.deepEqual(groupAfter.answers, { item: "cake" });
     assert.equal(groupAfter.stepId, "size");
 
-    const intruder = await press(chatA, formApi.encodeStepCallback(form, "size", "l"), 8);
+    const intruder = await press(chatA, formApi.encodeStepCallback(form, "size", "l", privateAfter.version), 8);
     assert.equal(intruder.outcome, "absent");
     const owner = await formApi.readConversation(call(chatA));
     assert.equal(owner.stepId, "size");
@@ -251,18 +251,34 @@ describe("conversation-form", () => {
     assert.notEqual(storedA.scope, storedB.scope);
   });
 
+  it("rejects old choice and cancel buttons at the same step after a restart", async () => {
+    const first = await formApi.startConversation(call(chatA));
+    const old = formApi.buildStepKeyboard(form, first.stepId, first.version).inline_keyboard;
+    await formApi.cancelConversation(call(chatA));
+    const second = await formApi.startConversation(call(chatA));
+    assert.equal(second.stepId, first.stepId);
+
+    for (const row of old) {
+      assert.equal((await press(chatA, row[0].callback_data)).reason, "stale_step");
+    }
+    const legacy = await press(chatA, routerApi.encodeCallbackData(form.cancelRoute, form.formId));
+    assert.equal(legacy.outcome, "invalid");
+    assert.equal((await formApi.readConversation(call(chatA))).version, second.version);
+    assert.equal((await press(chatA, formApi.encodeStepCallback(form, second.stepId, "tea", second.version))).outcome, "advanced");
+  });
+
   it("clears the step on cancel and on TTL", async () => {
-    await formApi.startConversation(call(chatA));
+    const opened = await formApi.startConversation(call(chatA));
     await formApi.startConversation(call(chatB));
-    await press(chatA, formApi.encodeStepCallback(form, "item", "tea"));
+    const advanced = await press(chatA, formApi.encodeStepCallback(form, "item", "tea", opened.version));
 
-    const keyboard = formApi.buildStepKeyboard(form, "size");
+    const keyboard = formApi.buildStepKeyboard(form, "size", advanced.version);
     const cancelData = keyboard.inline_keyboard.at(-1)[0].callback_data;
-    assert.equal(cancelData, formApi.encodeCancelCallback(form));
+    assert.equal(cancelData, formApi.encodeCancelCallback(form, advanced.version));
 
-    const wrongForm = await press(chatA, routerApi.encodeCallbackData(form.cancelRoute, "other"));
-    assert.equal(wrongForm.outcome, "rejected");
-    assert.equal(wrongForm.reason, "form_mismatch");
+    const oldCancel = await press(chatA, formApi.encodeCancelCallback(form, opened.version));
+    assert.equal(oldCancel.outcome, "rejected");
+    assert.equal(oldCancel.reason, "stale_step");
     assert.equal((await formApi.readConversation(call(chatA))).stepId, "size");
 
     const cancelled = await press(chatA, cancelData);
@@ -293,7 +309,7 @@ describe("conversation-form", () => {
     assert.equal(stillOpen.outcome, "active");
     assert.equal(stillOpen.stepId, "item");
 
-    const replay = await press(chatA, formApi.encodeStepCallback(form, "item", "tea"));
+    const replay = await press(chatA, formApi.encodeStepCallback(form, "item", "tea", older.version));
     assert.equal(replay.outcome, "absent");
     assert.equal(await row(chatA), null);
     assert.equal((await formApi.readConversation(call(laterChat))).stepId, "item");
@@ -305,7 +321,7 @@ describe("conversation-form", () => {
 
     const unknownChoice = await press(
       chatA,
-      routerApi.encodeCallbackData(form.stepRoute, `${form.formId}|item|nope`),
+      routerApi.encodeCallbackData(form.stepRoute, `${opened.version}|nope`),
     );
     assert.equal(unknownChoice.outcome, "invalid");
     assert.equal(unknownChoice.reason, "bad_input");
@@ -325,8 +341,8 @@ describe("conversation-form", () => {
     assert.equal(stillItem.version, opened.version);
     assert.deepEqual(stillItem.answers, {});
 
-    await press(chatA, formApi.encodeStepCallback(form, "item", "tea"));
-    await press(chatA, formApi.encodeStepCallback(form, "size", "s"));
+    const advanced = await press(chatA, formApi.encodeStepCallback(form, "item", "tea", opened.version));
+    await press(chatA, formApi.encodeStepCallback(form, "size", "s", advanced.version));
     const note = await formApi.readConversation(call(chatA));
     assert.equal(note.stepId, "note");
 
@@ -351,13 +367,13 @@ describe("conversation-form", () => {
     assert.equal(accepted.answers.note, "hello");
     assert.equal(await row(chatA), null);
 
-    const afterDone = await press(chatA, formApi.encodeStepCallback(form, "item", "cake"));
+    const afterDone = await press(chatA, formApi.encodeStepCallback(form, "item", "cake", opened.version));
     assert.equal(afterDone.outcome, "absent");
     assert.equal(await row(chatA), null);
   });
 
   it("drops a compare-and-swap loser without overwriting the stored step", async () => {
-    await formApi.startConversation(call(chatA));
+    const opened = await formApi.startConversation(call(chatA));
     let firstUpdate = true;
     /** @type {() => void} */
     let releaseFirst;
@@ -382,13 +398,13 @@ describe("conversation-form", () => {
     const teaQuery = {
       id: "tea",
       from: { id: userId },
-      data: formApi.encodeStepCallback(form, "item", "tea"),
+      data: formApi.encodeStepCallback(form, "item", "tea", opened.version),
       message: { message_id: 1, chat: { id: chatA, type: "private" }, date: 1 },
     };
     const cakeQuery = {
       ...teaQuery,
       id: "cake",
-      data: formApi.encodeStepCallback(form, "item", "cake"),
+      data: formApi.encodeStepCallback(form, "item", "cake", opened.version),
     };
     const teaPromise = formApi.applyConversationCallback({ ...call(chatA), query: teaQuery });
     try {
@@ -406,6 +422,34 @@ describe("conversation-form", () => {
     } finally {
       releaseWrite();
       await teaPromise;
+    }
+  });
+
+  it("leaves a restarted form intact when cancellation or expiry loses the write race", async () => {
+    for (const [chatId, action] of [[chatA, formApi.cancelConversation], [chatB, formApi.readConversation]]) {
+      const options = call(chatId);
+      const original = await formApi.startConversation(options);
+      const originalRun = env.db.run;
+      const scope = formApi.conversationScope(form.formId, chatId);
+      const racedDb = {
+        ...env.db,
+        async run(query, params) {
+          if (query.includes("DELETE FROM gb_sessions")) {
+            await sessions.clearSession({ db: env.db, scope, userId });
+            await formApi.startConversation({ ...options, now: original.expiresAt });
+          }
+          return originalRun(query, params);
+        },
+      };
+      const result = await action({
+        ...options, db: racedDb,
+        now: action === formApi.readConversation ? original.expiresAt : original.expiresAt - 1,
+      });
+      assert.equal(result.outcome, "conflict");
+      assert.equal(result.cleared, false);
+      const current = await formApi.readConversation({ ...options, now: original.expiresAt });
+      assert.equal(current.outcome, "active");
+      assert.notEqual(current.version, original.version);
     }
   });
 });

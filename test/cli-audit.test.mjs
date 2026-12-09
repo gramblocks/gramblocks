@@ -249,6 +249,29 @@ describe("gramblocks CLI audit fixes", () => {
     );
   });
 
+  it("preserves retired source and drops its ownership after the developer moves it", async (t) => {
+    const cwd = await makeProject();
+    t.after(() => rm(cwd, { recursive: true, force: true }));
+    const v1 = baseRegistry();
+    assert.equal((await invoke(["add", "block-a"], { cwd, registry: v1 })).exitCode, 0);
+    const retired = v1.blocks[0].files[0].path;
+    const v2 = structuredClone(v1);
+    v2.blocks[0].version = "1.1.0";
+    v2.blocks[0].files.shift();
+
+    await writeFile(path.join(cwd, retired), "// customized\n");
+    assert.equal((await invoke(["update", "block-a"], { cwd, registry: v2 })).exitCode, 0);
+    assert.equal(await readFile(path.join(cwd, retired), "utf8"), "// customized\n");
+    await rm(path.join(cwd, retired));
+    const preview = await invoke(["update", "block-a", "--dry-run"], { cwd, registry: v2 });
+    assert.equal(preview.result.decisions.find(item => item.path === retired).action, "forget-obsolete");
+    const lockPath = path.join(cwd, ".gramblocks-lock.json");
+    assert.ok(JSON.parse(await readFile(lockPath, "utf8")).blocks["block-a"].files[retired]);
+    assert.equal((await invoke(["update", "block-a"], { cwd, registry: v2 })).exitCode, 0);
+    assert.equal(JSON.parse(await readFile(lockPath, "utf8")).blocks["block-a"].files[retired], undefined);
+    assert.equal((await invoke(["status"], { cwd, registry: v2 })).exitCode, 0);
+  });
+
   it("status reports install locks, interrupted fresh adds, and path-error (not symlink)", async () => {
     const project = await makeProject();
     const registry = baseRegistry();

@@ -16,7 +16,8 @@
     "AGENTS.md",
     "bin/",
     "lib/",
-    "dist/registry.json"
+    "dist/registry.json",
+    "fixtures/starter/tgcloud/"
   ],
   "scripts": {
     "build:registry": "node scripts/build-registry.mjs",

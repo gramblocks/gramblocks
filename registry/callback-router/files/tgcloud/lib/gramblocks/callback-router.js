@@ -8,6 +8,7 @@
 
 const MAX_CALLBACK_BYTES = 64;
 const MIN_CALLBACK_BYTES = 1;
+const ROUTE_TOKEN = /^[A-Za-z0-9_-]{1,24}$/;
 
 /**
  * @typedef {object} CallbackBinding
@@ -70,7 +71,7 @@ export function validateCallbackData(data) {
  * @returns {string}
  */
 export function encodeCallbackData(route, payload = "") {
-  if (!/^[A-Za-z0-9_-]{1,24}$/.test(route)) {
+  if (typeof route !== "string" || !ROUTE_TOKEN.test(route)) {
     throw new Error("route must match /^[A-Za-z0-9_-]{1,24}$/");
   }
   if (typeof payload !== "string") {
@@ -102,7 +103,7 @@ export function decodeCallbackData(data) {
   }
   const route = rest.slice(0, sep);
   const payload = rest.slice(sep + 1);
-  if (!/^[A-Za-z0-9_-]{1,24}$/.test(route)) {
+  if (!ROUTE_TOKEN.test(route)) {
     return null;
   }
   return { route, payload };
@@ -164,26 +165,28 @@ export function createCallbackRouter(options) {
   /** @type {Map<string, RouteRegistration>} */
   const routes = new Map();
 
+  function register(registration) {
+    const { name, handler } = registration ?? {};
+    if (typeof name !== "string" || !ROUTE_TOKEN.test(name) || typeof handler !== "function") {
+      throw new TypeError("register requires a valid route name and handler");
+    }
+    if (routes.has(name)) throw new Error(`Callback route already registered: ${name}`);
+    routes.set(name, registration);
+  }
+
   if (options.routes) {
     const entries =
       options.routes instanceof Map
-        ? options.routes.entries()
-        : Object.entries(options.routes);
-    for (const [, reg] of entries) {
-      routes.set(reg.name, reg);
-    }
+        ? options.routes.values()
+        : Object.values(options.routes);
+    for (const registration of entries) register(registration);
   }
 
   return {
     /**
      * @param {RouteRegistration} registration
      */
-    register(registration) {
-      if (!registration?.name || typeof registration.handler !== "function") {
-        throw new Error("register requires name and handler");
-      }
-      routes.set(registration.name, registration);
-    },
+    register,
 
     encode(route, payload = "", legacyBinding) {
       if (legacyBinding !== undefined) {

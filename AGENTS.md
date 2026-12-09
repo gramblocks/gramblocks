@@ -6,7 +6,7 @@ GramBlocks installs editable JavaScript and records the installed versions and f
 
 1. Look for `tgcloud/`, `tgcloud.jsonc`, existing handlers, and `tgcloud/schema.js`. In the GramBlocks repository, use `fixtures/starter/` for a small reference bot. For a new project, use the official `npm create @tgcloud/bot my-bot` scaffold.
 2. Run `npx --no -- gramblocks recipes --json` from the consuming project with its local CLI installed. Choose the smallest matching recipe or use `list --category <category> --json` for individual blocks.
-3. Inspect the plan with `npx --no -- gramblocks add @starter --dry-run --json`, substituting the chosen recipe. Review its file decisions and preserve application edits on conflicts.
+3. Inspect the plan with `npx --no -- gramblocks add @starter --dry-run --json`, substituting the chosen recipe. Review its file decisions and preserve application edits on conflicts. The plan lists the table exports available from the selected blocks and their dependencies.
 4. Install with `npx --no -- gramblocks add @starter --json`. Use `view <block-id> --json` to read integration notes, schema requirements and file paths for each block you wire.
 5. Wire the existing Telegram handlers, RPC endpoints or tasks deliberately. Re-export needed tables through the existing schema. Keep source and the lockfile in version control. Run `npx --no -- gramblocks status --json` and the project tests.
 

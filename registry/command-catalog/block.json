@@ -1,7 +1,7 @@
 {
   "id": "command-catalog",
   "name": "Command catalog",
-  "description": "Idempotent setMyCommands (and optional menu-button) sync with Bot API limits. Rejects more than 100 commands, short command names, and bad descriptions. Does not call setMySettings.",
+  "description": "Idempotent setMyCommands (and optional menu-button) sync with Bot API limits. Validates Telegram command names, descriptions and scopes before syncing.",
   "category": "bot",
   "version": "0.1.0",
   "dependencies": [],

@@ -11,6 +11,7 @@ export const gbSessions = table(
     userId: integer("user_id").notNull(),
     stateJson: text("state_json").notNull(),
     version: integer("version").notNull(),
+    revision: text("revision"),
     updatedAt: integer("updated_at").notNull(),
   },
   (t) => ({

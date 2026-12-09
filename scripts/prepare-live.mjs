@@ -13,14 +13,13 @@
 
 import { cp, mkdir, mkdtemp, readdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join, posix } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { run } from '../lib/cli/index.js'
+import { collectSchemaTableExports } from '../lib/schema.js'
 import { buildRegistry } from './build-registry.mjs'
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url))
-const SCHEMA_MODULE_RE = /(?:-schema|\.schema|_schema)\.js$/
-const TABLE_EXPORT_RE = /export\s+const\s+(gb[A-Za-z0-9_]*)\s*=\s*table\s*\(/g
 const DEFAULT_SCHEMA_MODE = 'baseline'
 const VALID_SCHEMA_MODES = new Set(['baseline', 'additive'])
 
@@ -126,62 +125,6 @@ export function parseAllowlist(value) {
     ids.push(id)
   }
   return ids
-}
-
-/**
- * True when a registry file path is a schema fragment module.
- * @param {string} filePath
- */
-export function isSchemaModulePath(filePath) {
-  const base = posix.basename(filePath)
-  return SCHEMA_MODULE_RE.test(base)
-}
-
-/**
- * Collect named table exports from schema modules with duplicate checks.
- * @param {Iterable<{ path: string, content: string }>} files
- */
-export function collectSchemaTableExports(files) {
-  /** @type {Array<{ symbol: string, table: string, from: string }>} */
-  const exports = []
-  const bySymbol = new Map()
-  const byTable = new Map()
-
-  for (const file of files) {
-    if (!file.path.startsWith('tgcloud/') || !isSchemaModulePath(file.path)) continue
-    const from = './' + posix.relative('tgcloud', file.path)
-    TABLE_EXPORT_RE.lastIndex = 0
-    let match
-    while ((match = TABLE_EXPORT_RE.exec(file.content)) !== null) {
-      const symbol = match[1]
-      const tableMatch = file.content
-        .slice(match.index)
-        .match(/table\s*\(\s*['"]([a-z][a-z0-9_]*)['"]/)
-      if (!tableMatch) {
-        throw new Error(`Could not read table name for ${symbol} in ${file.path}`)
-      }
-      const table = tableMatch[1]
-      if (!table.startsWith('gb_')) {
-        throw new Error(`Refusing non-gb_ table ${table} from ${file.path}`)
-      }
-      if (bySymbol.has(symbol)) {
-        throw new Error(
-          `Duplicate schema export ${symbol}: ${bySymbol.get(symbol)} and ${file.path}`,
-        )
-      }
-      if (byTable.has(table)) {
-        throw new Error(
-          `Duplicate table ${table}: ${byTable.get(table)} and ${file.path}`,
-        )
-      }
-      bySymbol.set(symbol, file.path)
-      byTable.set(table, file.path)
-      exports.push({ symbol, table, from })
-    }
-  }
-
-  exports.sort((a, b) => (a.symbol < b.symbol ? -1 : a.symbol > b.symbol ? 1 : 0))
-  return exports
 }
 
 /**

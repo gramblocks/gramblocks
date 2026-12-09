@@ -16,38 +16,6 @@ export const DEFAULT_PRE_CHECKOUT_DEADLINE_MS = 8000;
 const OPEN_PRECHECKOUT_STATUSES = ['created', 'invoice_issued'];
 
 /**
- * Optional same-isolate convenience for demos/tests only.
- * Telegram Serverless isolates do not share module globals across invocations —
- * production RPC handlers must pass an app-owned catalog on every call:
- * `handleCheckoutEndpoint(input, ctx, { catalog })`.
- * Prefer a direct import of the app catalog over `configureStarsCheckout`.
- * @type {ReadonlyMap<string, import('./stars_orders.js').StarsCatalogItem> | null}
- */
-let configuredCatalog = null;
-
-/**
- * Register a server-side Stars catalog for the optional module-global checkout path.
- * Pure in-memory assignment with no I/O. Not durable across isolates — pass `catalog`
- * explicitly to `handleCheckoutEndpoint` / `handlePreCheckoutQuery` in production.
- *
- * @param {ReadonlyMap<string, import('./stars_orders.js').StarsCatalogItem>} catalog
- * @returns {void}
- */
-export function configureStarsCheckout({ catalog }) {
-  if (!(catalog instanceof Map)) {
-    throw new StarsOrderError('INVALID_CATALOG', 'configureStarsCheckout requires a catalog from defineStarsCatalog');
-  }
-  configuredCatalog = catalog;
-}
-
-/**
- * @returns {ReadonlyMap<string, import('./stars_orders.js').StarsCatalogItem> | null}
- */
-export function getConfiguredStarsCatalog() {
-  return configuredCatalog;
-}
-
-/**
  * Handle a Telegram `pre_checkout_query` update.
  * Enforces the server catalog price, `XTR` currency, scoped Telegram user, and a strict
  * deadline budget (default 8000 ms inside Telegram's 10-second `BOT_PRECHECKOUT_TIMEOUT` limit).
@@ -519,15 +487,14 @@ export async function handlePreCheckoutQuery(
  * Derives `telegramUserId` strictly from platform-verified `ctx.initData.user.id` and
  * ignores any client-supplied price, currency, or user ID fields.
  *
- * Always pass an app-owned `catalog` on every invocation. `configureStarsCheckout` is a
- * same-isolate convenience only and is not ready without that explicit initialize.
+ * Call from an application endpoint that imports its own `catalog`.
  *
  * @param {Object} input
  * @param {string} input.sku
  * @param {string} [input.idempotencyKey]
  * @param {Object} ctx
  * @param {Object} [options]
- * @param {ReadonlyMap<string, import('./stars_orders.js').StarsCatalogItem>} [options.catalog]
+ * @param {ReadonlyMap<string, import('./stars_orders.js').StarsCatalogItem>} options.catalog
  * @param {() => number} [options.now]
  * @param {typeof sdkDb} [options.db]
  * @param {typeof sdkApi} [options.api]
@@ -547,7 +514,7 @@ export async function handlePreCheckoutQuery(
 export async function handleCheckoutEndpoint(
   input,
   ctx,
-  { catalog = configuredCatalog, now = defaultNowSeconds, db = sdkDb, api = sdkApi } = {},
+  { catalog, now = defaultNowSeconds, db = sdkDb, api = sdkApi } = {},
 ) {
   const verifiedUserId = ctx?.initData?.user?.id;
   if (!Number.isSafeInteger(verifiedUserId) || verifiedUserId <= 0) {
@@ -558,7 +525,7 @@ export async function handleCheckoutEndpoint(
   if (!catalog) {
     throw new StarsOrderError(
       'CATALOG_NOT_CONFIGURED',
-      'Pass an app-owned catalog to handleCheckoutEndpoint(input, ctx, { catalog }) on every RPC invocation (configureStarsCheckout is same-isolate only)',
+      'Pass your server-side catalog to handleCheckoutEndpoint(input, ctx, { catalog })',
     );
   }
 

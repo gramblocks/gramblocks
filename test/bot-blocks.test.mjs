@@ -204,6 +204,19 @@ test("callback router binds actor and chat; mismatches are answered", async () =
   assert.equal(ran, true);
 });
 
+test("callback router refuses duplicate and invalid route registrations", async () => {
+  const { createCallbackRouter, encodeCallbackData } = mod.callbackRouter;
+  const first = { name: "help", handler: () => "first" };
+  const duplicate = { name: "help", handler: () => "duplicate" };
+  const apiInjected = async () => true;
+  assert.throws(() => createCallbackRouter({ apiInjected, routes: { first, duplicate } }), /already registered/);
+  const router = createCallbackRouter({ apiInjected, routes: new Map([["first", first]]) });
+  assert.throws(() => router.register(duplicate), /already registered/);
+  assert.throws(() => router.register({ name: "invalid:route", handler() {} }), /valid route name/);
+  assert.deepEqual(await router.handle({ id: "1", from: { id: 1 }, data: encodeCallbackData("help") }),
+    { handled: true, result: "first" });
+});
+
 test("isCommandForBot respects @bot username targeting", () => {
   const { isCommandForBot } = mod.callbackRouter;
   assert.equal(isCommandForBot("/start", "MyBot"), true);

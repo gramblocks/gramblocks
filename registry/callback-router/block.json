@@ -3,11 +3,11 @@
   "name": "Callback router",
   "description": "Route Telegram callback_query updates by compact UTF-8 callback_data with optional actor and chat binding checks.",
   "category": "bot",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "dependencies": [],
   "integration": [
     "Copy tgcloud/lib/gramblocks/callback-router.js into the project.",
-    "In handlers/callback_query.js: import { createCallbackRouter } from '../lib/gramblocks/callback-router.js'; create with apiInjected: (method, params) => api[method](params); register routes; export default (query) => router.handle(query).",
+    "In handlers/callback_query.js: import { createCallbackRouter } from '../lib/gramblocks/callback-router.js'; create with apiInjected: (method, params) => api[method](params); register unique route names (duplicate names throw); export default (query) => router.handle(query).",
     "Build callback_data with encodeCallbackData(route, payload). For restricted actions, set a trusted route binding or use resolveBinding to look up a short opaque token in persistent storage. Return null if the token is missing or expired. Enforce current resource permissions in the handler."
   ],
   "sources": [

@@ -1,7 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="GramBlocks favicon">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="GramBlocks">
   <title>GramBlocks</title>
-  <rect width="64" height="64" fill="#232323"/>
-  <path d="M8 8H38V21H21V43H38V56H8V8Z" fill="#ffffff"/>
-  <path d="M26 26H56V56H43V39H26V26Z" fill="#a1ffcb"/>
-  <rect x="43" y="8" width="13" height="13" fill="#ffffff"/>
+  <rect width="64" height="64" rx="13" fill="#232323"/>
+  <path d="M15 23H25V31H36V43H45V48H25L16 55V48H15A4 4 0 0 1 11 44V27A4 4 0 0 1 15 23Z" fill="#ffffff"/>
+  <path d="M34 10H49A4 4 0 0 1 53 14V36A4 4 0 0 1 49 40H39V27H29V15A5 5 0 0 1 34 10Z" fill="#a1ffcb"/>
 </svg>

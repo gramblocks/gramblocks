@@ -6,6 +6,11 @@
  * (two callback_query deliveries, Mini App + bot race, etc.).
  */
 
+// Legacy rows keep their numeric version until the first write using this block.
+// A fresh nonce on every write also fences writers across delete and recreate.
+const currentRevision = "COALESCE(revision, version)";
+const newRevision = "lower(hex(randomblob(16)))";
+
 /**
  * @typedef {object} SdkDb
  * @property {(query: string, params?: Record<string, unknown>) => Promise<{ rowsAffected: number, lastInsertRowid: number, rows: object[] }>} run
@@ -18,13 +23,13 @@
  * @param {SdkDb} options.db
  * @param {string} options.scope
  * @param {number} options.userId
- * @returns {Promise<{ scope: string, userId: number, state: unknown, version: number, updatedAt: number } | null>}
+ * @returns {Promise<{ scope: string, userId: number, state: unknown, version: string | number, updatedAt: number } | null>}
  */
 export async function loadSession(options) {
   const { db, scope, userId } = options || {};
   assertIds({ db, scope, userId });
   const row = await db.get(
-    `SELECT scope, user_id, state_json, version, updated_at
+    `SELECT scope, user_id, state_json, ${currentRevision} AS version, updated_at
      FROM gb_sessions WHERE scope = :scope AND user_id = :user_id`,
     { ":scope": scope, ":user_id": userId },
   );
@@ -33,13 +38,13 @@ export async function loadSession(options) {
     scope: String(row.scope),
     userId: Number(row.user_id),
     state: JSON.parse(String(row.state_json)),
-    version: Number(row.version),
+    version: row.version,
     updatedAt: Number(row.updated_at),
   };
 }
 
 /**
- * Create session at version 1, or no-op conflict if it already exists.
+ * Create a session with a fresh version, or report the current session if it exists.
  *
  * @param {object} options
  * @param {SdkDb} options.db
@@ -53,10 +58,10 @@ export async function createSession(options) {
   assertIds({ db, scope, userId });
   const payload = JSON.stringify(state ?? {});
   const inserted = await db.run(
-    `INSERT INTO gb_sessions (scope, user_id, state_json, version, updated_at)
-     VALUES (:scope, :user_id, :state, 1, :now)
+    `INSERT INTO gb_sessions (scope, user_id, state_json, version, revision, updated_at)
+     VALUES (:scope, :user_id, :state, 1, ${newRevision}, :now)
      ON CONFLICT(scope, user_id) DO NOTHING
-     RETURNING version, state_json, updated_at`,
+     RETURNING revision`,
     {
       ":scope": scope,
       ":user_id": userId,
@@ -65,7 +70,7 @@ export async function createSession(options) {
     },
   );
   if (inserted.rowsAffected > 0) {
-    return { outcome: "created", version: 1, state: state ?? {} };
+    return { outcome: "created", version: inserted.rows[0].revision, state: state ?? {} };
   }
   const current = await loadSession({ db, scope, userId });
   return { outcome: "exists", version: current?.version ?? 0, state: current?.state };
@@ -78,26 +83,22 @@ export async function createSession(options) {
  * @param {SdkDb} options.db
  * @param {string} options.scope
  * @param {number} options.userId
- * @param {number} options.expectedVersion
+ * @param {string | number} options.expectedVersion Opaque version returned by this module.
  * @param {unknown} options.state
  * @param {number} [options.now]
  */
 export async function saveSession(options) {
   const { db, scope, userId, expectedVersion, state, now = Date.now() } = options || {};
   assertIds({ db, scope, userId });
-  if (!Number.isInteger(expectedVersion) || expectedVersion < 1) {
-    throw new Error("expectedVersion must be an integer ≥ 1");
-  }
+  assertVersion(expectedVersion);
   const payload = JSON.stringify(state ?? {});
-  const nextVersion = expectedVersion + 1;
   const updated = await db.run(
     `UPDATE gb_sessions
-     SET state_json = :state, version = :next_version, updated_at = :now
-     WHERE scope = :scope AND user_id = :user_id AND version = :expected
-     RETURNING version, state_json, updated_at`,
+     SET state_json = :state, version = version + 1, revision = ${newRevision}, updated_at = :now
+     WHERE scope = :scope AND user_id = :user_id AND ${currentRevision} = :expected
+     RETURNING revision`,
     {
       ":state": payload,
-      ":next_version": nextVersion,
       ":now": now,
       ":scope": scope,
       ":user_id": userId,
@@ -105,7 +106,7 @@ export async function saveSession(options) {
     },
   );
   if (updated.rowsAffected > 0) {
-    return { outcome: "saved", version: nextVersion, state };
+    return { outcome: "saved", version: updated.rows[0].revision, state: state ?? {} };
   }
   const current = await loadSession({ db, scope, userId });
   return {
@@ -120,7 +121,7 @@ export async function saveSession(options) {
  * @param {SdkDb} options.db
  * @param {string} options.scope
  * @param {number} options.userId
- * @param {number} [options.expectedVersion] When set, delete only if version matches
+ * @param {string | number} [options.expectedVersion] When set, delete only if version matches.
  */
 export async function clearSession(options) {
   const { db, scope, userId, expectedVersion } = options || {};
@@ -132,11 +133,18 @@ export async function clearSession(options) {
     );
     return { cleared: deleted.rowsAffected > 0 };
   }
+  assertVersion(expectedVersion);
   const deleted = await db.run(
-    `DELETE FROM gb_sessions WHERE scope = :scope AND user_id = :user_id AND version = :expected`,
+    `DELETE FROM gb_sessions WHERE scope = :scope AND user_id = :user_id AND ${currentRevision} = :expected`,
     { ":scope": scope, ":user_id": userId, ":expected": expectedVersion },
   );
   return { cleared: deleted.rowsAffected > 0, conflict: deleted.rowsAffected === 0 };
+}
+
+function assertVersion(version) {
+  if ((Number.isSafeInteger(version) && version > 0) ||
+      (typeof version === "string" && /^[0-9a-f]{32}$/.test(version))) return;
+  throw new TypeError("expectedVersion must be a version returned by the session store");
 }
 
 /**

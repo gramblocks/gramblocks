@@ -81,7 +81,6 @@ function importAssembled(relPath) {
 const ordersSchema = await importAssembled('tgcloud/lib/gramblocks/stars_orders_schema.js');
 const ordersMod = await importAssembled('tgcloud/lib/gramblocks/stars_orders.js');
 const checkoutMod = await importAssembled('tgcloud/lib/gramblocks/stars_checkout.js');
-const checkoutEndpointMod = await importAssembled('tgcloud/endpoints/gramblocks_stars_checkout.js');
 const webCheckoutMod = await importAssembled('gramblocks-web/stars-checkout.js');
 const settlementSchema = await importAssembled('tgcloud/lib/gramblocks/stars_settlement_schema.js');
 const settlementMod = await importAssembled('tgcloud/lib/gramblocks/stars_settlement.js');
@@ -150,8 +149,6 @@ function setupHarness(t) {
       units: 100,
     },
   ]);
-
-  checkoutMod.configureStarsCheckout({ catalog });
 
   t.after(() => {
     activeDuck = null;
@@ -310,11 +307,13 @@ test('stars-catalog-orders: enforces XTR currency, server pricing, <=128B payloa
 test('stars-checkout-bridge: server-derived initData endpoint, non-final client UI callback, and 10s pre_checkout deadline & mismatches', async (t) => {
   const { catalog, bot, now } = setupHarness(t);
 
+  const checkoutEndpoint = (input, ctx) => checkoutMod.handleCheckoutEndpoint(input, ctx, { catalog });
+
   // Unauthorized endpoint call without ctx.initData.user.id must fail.
-  await assert.rejects(() => checkoutEndpointMod.default({ sku: 'pack_pro' }, {}), /UNAUTHORIZED|initData/);
+  await assert.rejects(() => checkoutEndpoint({ sku: 'pack_pro' }, {}), /UNAUTHORIZED|initData/);
 
   // Client tries to spoof userId, price, currency — server ignores them and uses ctx.initData.user.id + catalog.
-  const rpcRes = await checkoutEndpointMod.default(
+  const rpcRes = await checkoutEndpoint(
     { sku: 'pack_pro', userId: 999, amountStars: 1, currency: 'USD', idempotencyKey: 'mini-1' },
     { initData: { user: { id: 303 } } },
   );
@@ -327,8 +326,7 @@ test('stars-checkout-bridge: server-derived initData endpoint, non-final client 
     Serverless: {
       call(endpoint, payload, cb) {
         if (endpoint === 'gramblocks_stars_checkout') {
-          checkoutEndpointMod
-            .default(payload, { initData: { user: { id: 303 } } })
+          checkoutEndpoint(payload, { initData: { user: { id: 303 } } })
             .then((r) => cb(null, r))
             .catch((e) => cb(e));
         }
@@ -1031,13 +1029,13 @@ test('stars-usage-metering: settled-only top-ups, atomic conditional debits, con
 test('adversarial: repair refuses different-charge pending; refund buyer from local charge; renewal charge-match; catalog pass-through', async (t) => {
   const { catalog, duck, bot, now, advanceTime } = setupHarness(t);
 
-  // Catalog must be passed on every RPC invocation — null/omitted without configure throws.
+  // Omitting the app catalogue must fail before creating an invoice.
   await assert.rejects(
     () =>
       checkoutMod.handleCheckoutEndpoint(
         { sku: 'pack_pro' },
         { initData: { user: { id: 1001 } } },
-        { catalog: null, now },
+        { now },
       ),
     { code: 'CATALOG_NOT_CONFIGURED' },
   );

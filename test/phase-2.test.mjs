@@ -133,23 +133,25 @@ test('fsm-transition-engine guards changes and rejects stale versions after expi
     new: { accept: { to: 'done', guard: (data, payload) => payload === 'ok' } },
   } }
   const options = { db, machine, userId: 2 }
-  assert.equal((await startFsm({ ...options, now: 1 })).version, 1)
+  const started = await startFsm({ ...options, now: 1 })
   assert.equal((await transitionFsm({ ...options, now: 2, event: 'accept' })).outcome, 'denied')
   assert.equal((await transitionFsm({ ...options, now: 2, event: 'accept', payload: 'ok' })).state.name, 'done')
   assert.equal(await readFsm({ ...options, now: 11 }), null)
-  assert.equal((await startFsm({ ...options, now: 12 })).version, 3)
-  assert.equal((await transitionFsm({ ...options, now: 13, event: 'accept', expectedVersion: 1 })).outcome, 'conflict')
+  const restarted = await startFsm({ ...options, now: 12 })
+  assert.notEqual(restarted.version, started.version)
+  assert.equal((await transitionFsm({ ...options, now: 13, event: 'accept', expectedVersion: started.version })).outcome, 'conflict')
 })
 
 test('ai-conversation-memory evicts old turns and fences summary updates', async () => {
   const { appendConversationTurn: append, setConversationSummary: summarize, readConversationMemory } = await block('ai-conversation-memory')
   const db = await database('optimistic-session')
   const options = { db, memoryId: 'topic', userId: 2, content: 'Hello', role: 'user', windowSize: 1 }
-  await append({ ...options, id: '1' })
-  assert.deepEqual((await append({ ...options, id: '2' })).evicted.map(row => row.id), ['1'])
+  const first = await append({ ...options, id: '1' })
+  const second = await append({ ...options, id: '2' })
+  assert.deepEqual(second.evicted.map(row => row.id), ['1'])
   assert.equal((await append({ ...options, id: '2' })).outcome, 'duplicate')
-  assert.equal((await summarize({ ...options, summary: 'old', expectedVersion: 1 })).outcome, 'conflict')
-  await summarize({ ...options, summary: 'latest', expectedVersion: 2 })
+  assert.equal((await summarize({ ...options, summary: 'old', expectedVersion: first.version })).outcome, 'conflict')
+  await summarize({ ...options, summary: 'latest', expectedVersion: second.version })
   assert.equal((await readConversationMemory(options)).state.summary, 'latest')
 })
 
@@ -622,6 +624,8 @@ test('the starter recipe describes and installs the example handler’s blocks',
   const listed = (await cli('recipes', '--json')).result.recipes
   assert.equal(listed.length, 8)
   const starter = listed.find(recipe => recipe.id === 'starter')
+  assert.deepEqual(starter.plan, ['callback-router', 'inline-menu', 'reply-keyboard'])
+  assert.deepEqual(starter.schemaExports, [])
   const preview = await cli('add', '@starter', '--dry-run', '--json')
   assert.deepEqual(preview.result.plan, starter.plan)
   assert.equal((await cli('add', '@missing', '--json')).result.error.code, 'UNKNOWN_RECIPE')
@@ -631,17 +635,50 @@ test('the starter recipe describes and installs the example handler’s blocks',
   assert.deepEqual(installed.result.plan, starter.plan)
   assert.equal((await cli('add', '@starter', '--json')).result.wrote.length, 0)
 
-  const fakeSdk = 'data:text/javascript,' + encodeURIComponent('export const api = { sendMessage: async params => params };')
+  const fakeSdk = 'data:text/javascript,' + encodeURIComponent(`
+    export const calls = [];
+    export const api = {
+      sendMessage: async params => (calls.push(['sendMessage', params]), params),
+      answerCallbackQuery: async params => (calls.push(['answerCallbackQuery', params]), true),
+      getMe: async () => ({ username: 'ExampleBot' }),
+      setMyCommands: async params => (calls.push(['setMyCommands', params]), params),
+    };
+  `)
   const hooks = registerHooks({ resolve(name, context, next) {
     return name === 'sdk' ? { shortCircuit: true, url: fakeSdk } : next(name, context)
   } })
   try {
     const { default: handler } = await import(pathToFileURL(join(cwd, 'tgcloud/handlers/message.js')).href)
+    const { default: callback } = await import(pathToFileURL(join(cwd, 'tgcloud/handlers/callback_query.js')).href)
+    const { default: syncCommands } = await import(pathToFileURL(join(cwd, 'tgcloud/tasks/sync_commands.js')).href)
+    const { calls } = await import(fakeSdk)
+    assert.deepEqual(calls, [])
     const chat = { type: 'private', id: 123 }
-    const reply = await handler({ chat, text: '/start' })
+    const command = (text, target = chat) =>
+      handler({ chat: target, text, entities: [{ type: 'bot_command', offset: 0, length: text.split(' ')[0].length }] })
+    const reply = await command('/start')
     assert.deepEqual(reply.reply_markup.keyboard, [[{ text: 'Help' }, { text: 'About' }]])
-    assert.equal((await handler({ chat, text: 'Help' })).reply_markup.remove_keyboard, true)
-    assert.equal(await handler({ chat: { type: 'group', id: -1 }, text: '/start' }), undefined)
+    assert.equal((await handler({ chat, text: 'About' })).reply_markup.remove_keyboard, true)
+    assert.equal(await handler({ chat, text: '/start' }), undefined)
+    assert.equal(await command('/start', { type: 'group', id: -1 }), undefined)
+    assert.equal(await command('/help@OtherBot'), undefined)
+    const menu = await command('/help@ExampleBot')
+    assert.deepEqual((await handler({ chat, text: 'Help' })).reply_markup, menu.reply_markup)
+    const query = {
+      id: 'topic', from: { id: chat.id }, message: { chat },
+      data: menu.reply_markup.inline_keyboard[0][0].callback_data,
+    }
+    const beforeCallback = calls.length
+    await callback(query)
+    assert.deepEqual(calls.slice(beforeCallback).map(([method]) => method), ['answerCallbackQuery', 'sendMessage'])
+    assert.match(calls.at(-1)[1].text, /\/start opens/)
+    await callback({ ...query, id: 'wrong-user', from: { id: 456 } })
+    assert.deepEqual(calls.at(-1), ['answerCallbackQuery', {
+      callback_query_id: 'wrong-user', text: 'This help topic is unavailable.', show_alert: true,
+    }])
+    assert.equal(calls.some(([method]) => method === 'setMyCommands'), false)
+    const commands = await syncCommands()
+    assert.deepEqual(commands.commands.map(({ command }) => command), ['start', 'help'])
   } finally {
     hooks.deregister()
   }

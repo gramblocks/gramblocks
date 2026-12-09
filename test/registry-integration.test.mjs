@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { createContext, SourceTextModule, SyntheticModule } from 'node:vm'
 import { run } from '../lib/cli/index.js'
 import { indexSnapshot, resolveBlocks } from '../lib/registry.js'
+import { collectSchemaTableExports } from '../lib/schema.js'
 import { buildRegistry } from '../scripts/build-registry.mjs'
 import * as sdkDb from './helpers/sdk-db-mock.mjs'
 import { applyDeclaredSchema } from './helpers/data-sqlite.mjs'
@@ -143,6 +144,13 @@ test('deployed modules load together with the Telegram import boundary and no No
   }
   assert.ok(tables.size > 0, 'expected a populated composed schema')
   assert.equal(schemaLocations.size, schemaExports.size)
+  assert.deepEqual(
+    collectSchemaTableExports(snapshot.blocks.flatMap(block => block.files)),
+    [...schemaLocations].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([symbol, path]) => ({
+      symbol, table: schemaExports.get(symbol).__table, from: './' + posix.relative('tgcloud', path),
+    })),
+    'Every advertised table must match the evaluated schema',
+  )
   const schema = new SourceTextModule(
     [...schemaLocations].map(([name, id]) => `export { ${name} } from ${JSON.stringify(id)}`).join('\n'),
     { context, identifier: 'tgcloud/schema.js' },

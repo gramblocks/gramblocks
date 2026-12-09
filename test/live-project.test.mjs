@@ -7,10 +7,9 @@ import { test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createContext, SourceTextModule, SyntheticModule } from 'node:vm'
 import { run } from '../lib/cli/index.js'
+import { collectSchemaTableExports, isSchemaModulePath } from '../lib/schema.js'
 import { buildRegistry } from '../scripts/build-registry.mjs'
 import {
-  collectSchemaTableExports,
-  isSchemaModulePath,
   parseAllowlist,
   parsePrepareLiveArgs,
   partitionSchemaExports,

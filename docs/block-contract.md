@@ -25,6 +25,8 @@ Category is one of `bot`, `mini-app`, `payments`, `data`, `community`, or `opera
 - Export opt-in functions. The installer must preserve existing update handlers, project config, app source, and central schema. Document hand-wiring with import paths and actual call signatures. Schema fragments export named table definitions from the block library. The developer adds a named re-export to `tgcloud/schema.js` and reviews the official migration.
 - Each owned destination appears in exactly one block. Shared code has one owning block and is declared as a dependency. Keep database table names specific to the block with a `gb_` prefix. Use parameter binding, constraints, and conditional or single-statement writes for concurrent state. Avoid depending on unspecified multi-statement transaction behavior.
 - Never add a network call, Bot API action, or destructive migration at installation time. Use Telegram's documented SDK inputs. Browser values never grant server-side authority.
+- Put table declarations in a file ending in `-schema.js`, `.schema.js`, or `_schema.js` and declare each as `export const gbName = table('gb_name', …)`. Discovery derives the table import from this declaration. The composition test checks those imports against the actual evaluated exports.
+- Ship an endpoint file when the block can supply a complete endpoint. Document an app-owned wrapper when an endpoint needs application inputs such as a payment catalogue.
 
 ## Snapshot contract
 

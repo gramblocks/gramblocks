@@ -16,7 +16,7 @@ GramBlocks is an independent, MIT-licensed source block registry and CLI for **T
   - Deterministic topological dependency resolution across the bundled snapshot (`dist/registry.json`).
   - SHA-256 file digest tracking in `.gramblocks-lock.json` and serialized project writes via `.gramblocks-install.lock`.
   - Symlink segment rejection on destination paths, no overwriting of modified/custom files, drift preservation on `update`, and zero automatic edits to existing `tgcloud/handlers/*` or `tgcloud/schema.js`.
-- **104 composable blocks (176 `.js` ESM files) across 6 categories**:
+- **104 composable blocks (175 `.js` ESM files) across 6 categories**:
   - **Payments (`12` blocks)**. Includes `stars-catalog-orders`, `stars-checkout-bridge`, `stars-settlement-ledger`, `stars-entitlements`, `stars-subscriptions`, `stars-refunds`, `stars-channel-access`, and `stars-usage-metering` alongside inventory reservations, fulfillment, license keys, and paid media offers.
   - **Bot (`19` blocks)**. Callback and command routing, inline menus, forms, deep links, membership tracking, localization, lead intake, and media handling.
   - **Community (`28` blocks)**. Moderation, join challenges and requests, progressive warnings, support desk, editorial review, referrals, polls, preferences, and leaderboards.
@@ -46,7 +46,7 @@ GramBlocks is an independent, MIT-licensed source block registry and CLI for **T
 >
 > Instead of adding a framework dependency, `gramblocks add <block>` copies plain ESM `.js` modules (`tgcloud/lib/gramblocks/`, `tgcloud/endpoints/`, `gramblocks-web/`) into your project, tracks upstream SHA-256 digests in `.gramblocks-lock.json`, and leaves your existing handlers and `tgcloud/schema.js` untouched.
 >
-> `0.1.0` includes 104 blocks (176 files) across Bot, Community, Mini App, Data, Operations, and Payments, including Stars settlement, refunds, and fulfillment.
+> `0.1.0` includes 104 blocks (175 files) across Bot, Community, Mini App, Data, Operations, and Payments, including Stars settlement, refunds, and fulfillment.
 >
 > The catalogue passes local checks, and 89 blocks have emulation coverage. Live runtime and Stars checks require a dedicated Telegram bot.
 

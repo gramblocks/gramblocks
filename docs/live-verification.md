@@ -4,6 +4,10 @@ Use a new disposable bot with an empty database. The baseline and additive fixtu
 
 ## Access and manual actions
 
+Open the BotFather Mini App with **Open**, select your disposable bot, and look for **Serverless**. If it shows **Get access to Serverless**, request access and wait for Telegram to grant it. Once you can enable Serverless, open **CLI Access → Access token**. Telegram's setup guide starts at the enablement step. A developer walkthrough documents the access request shown to accounts awaiting access. [Telegram Serverless setup](https://core.telegram.org/bots/serverless/#getting-started) · [Reported BotFather access flow](https://hackernoon.com/telegram-can-host-your-bot-should-you-give-up-your-vps#how-to-try-it)
+
+Live runtime verification depends on a Serverless-enabled bot with CLI Access. If the menu is absent or the request is pending, continue with local verification until access is available.
+
 | Test stage | Maintainer access and actions |
 | --- | --- |
 | Module smoke | Create a disposable bot in @BotFather, enable Serverless, and provide the bot username and the **CLI Access** token from the bot's Serverless menu. Enter the token through the private secret prompt or set `TGCLOUD_TOKEN` locally. |

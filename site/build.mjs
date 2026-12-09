@@ -13,6 +13,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { indexSnapshot, resolveBlocks } from '../lib/registry.js';
 import { listRecipes } from '../lib/recipes.js';
+import { collectSchemaTableExports } from '../lib/schema.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, '..');
@@ -140,17 +141,6 @@ function lineCount(str) {
   return String(str).replace(/\n$/, '').split('\n').length;
 }
 
-function extractSchemaSymbols(files) {
-  const out = [];
-  for (const file of files || []) {
-    const matches = String(file.content || '').matchAll(/export\s+const\s+(gb[A-Za-z0-9_]*)\b/g);
-    for (const m of matches) {
-      out.push({ symbol: m[1], path: file.path });
-    }
-  }
-  return out;
-}
-
 function lexicalDependencies(block) {
   return [...(block?.dependencies || [])].sort();
 }
@@ -180,13 +170,8 @@ function evidenceSummary(counts, total) {
   return `${current} Live platform checks are not in this catalogue, so there is no live filter.`;
 }
 
-function renderMarkSvg(size = 24, lightVariant = false) {
-  const primary = lightVariant ? '#ffffff' : '#232323';
-  return `<svg viewBox="0 0 64 64" width="${size}" height="${size}" aria-hidden="true" focusable="false">
-    <path d="M4 4H40V20H20V44H40V60H4V4Z" fill="${primary}"/>
-    <path d="M24 24H60V60H44V40H24V24Z" fill="#a1ffcb"/>
-    <rect x="44" y="4" width="16" height="16" fill="${primary}"/>
-  </svg>`;
+function renderMark(prefix, size) {
+  return `<img src="${prefix}assets/brand/logo-mark.svg" width="${size}" height="${size}" alt="">`;
 }
 
 function renderVerificationBadges(tiers) {
@@ -248,7 +233,7 @@ function renderHeader({ prefix, activePage = 'home' }) {
 
   return `<header class="board-nav" aria-label="Primary">
     <a class="nav-brand" href="${prefix}index.html">
-      ${renderMarkSvg(26, true)}
+      ${renderMark(prefix, 32)}
       <span>GramBlocks</span>
     </a>
     <button type="button" class="nav-menu-toggle" aria-expanded="false" aria-controls="primary-nav-links">Menu</button>
@@ -270,7 +255,7 @@ function renderFooter({ prefix }) {
   return `<footer class="site-footer">
     <div class="footer-mark-band">
       <div class="footer-wordmark">
-        ${renderMarkSvg(68, true)}
+        ${renderMark(prefix, 68)}
         <span>GramBlocks</span>
       </div>
       <nav class="footer-links" aria-label="Footer">
@@ -330,7 +315,7 @@ function renderHomePage(snapshot, blockMap, dependentsMap, { siteBase = '', pack
     for (const f of b.files || []) {
       resolverFiles.push({ owner: b.id, path: f.path, sha256: f.sha256 });
     }
-    for (const sym of extractSchemaSymbols(b.files)) {
+    for (const sym of collectSchemaTableExports(b.files)) {
       resolverSchemas.push(sym);
     }
   }
@@ -671,8 +656,8 @@ function renderHomePage(snapshot, blockMap, dependentsMap, { siteBase = '', pack
             </ol>
             <p id="resolver-schemas" style="font-size: var(--step-small); color: var(--field-dark-muted);">${
               resolverSchemas.length
-                ? `Schema exports to re-export in tgcloud/schema.js: ${escapeHtml(resolverSchemas.map((s) => s.symbol).join(', '))}`
-                : 'Schema exports: none required for this install plan.'
+                ? `Available table exports for tgcloud/schema.js: ${escapeHtml(resolverSchemas.map((s) => s.symbol).join(', '))}`
+                : 'This install plan provides no table exports.'
             }</p>
           </div>
           <div style="display: grid; gap: 12px; align-content: start;">
@@ -771,7 +756,7 @@ function renderHomePage(snapshot, blockMap, dependentsMap, { siteBase = '', pack
       <!-- Brand Guidance & Real Raster/SVG Assets -->
       <section id="brand" class="tile span-6" aria-labelledby="brand-heading">
         <h2 id="brand-heading">Brand &amp; independence</h2>
-        <p>GramBlocks is an independent open-source project unaffiliated with Telegram. Use interlocking rectangular block geometry and avoid Telegram’s paper-plane mark or brand blue.</p>
+        <p>The GramBlocks mark joins a chat bubble with an interlocking source block. GramBlocks is an independent open-source project unaffiliated with Telegram.</p>
         <div class="brand-swatches" aria-label="Color palette">
           <div class="swatch" style="background: #ffffff; color: #232323;">
             <strong>White</strong>
@@ -811,7 +796,7 @@ function renderHomePage(snapshot, blockMap, dependentsMap, { siteBase = '', pack
             </figcaption>
           </figure>
           <figure class="specimen-frame">
-            <img src="./assets/brand/avatar.png" width="512" height="512" alt="GramBlocks square avatar with interlocking white and mint geometric blocks on dark charcoal">
+            <img src="./assets/brand/avatar.png" width="512" height="512" alt="GramBlocks mark with a white chat bubble and a mint interlocking block on charcoal">
             <figcaption>
               <span>Square avatar</span>
               <span class="tnum">512 × 512 PNG</span>
@@ -829,7 +814,7 @@ function renderHomePage(snapshot, blockMap, dependentsMap, { siteBase = '', pack
     blocks: snapshot.blocks.map(({ id, version, dependencies, files }) => ({
       id, version, dependencies: [...dependencies].sort(), files: files.map((file) => ({
         path: file.path, sha256: file.sha256, bytes: utf8Bytes(file.content),
-        schemas: extractSchemaSymbols([file]).map(({ symbol }) => symbol),
+        schemas: collectSchemaTableExports([file]).map(({ symbol }) => symbol),
         ...(id === featuredBlock?.id ? { content: file.content } : {}),
       })),
     })),
@@ -849,7 +834,7 @@ function renderBlockPage(block, index, snapshot, blockMap, dependentsMap, { site
   const deps = lexicalDependencies(block);
   const dependents = dependentsMap.get(block.id) || [];
   const closure = resolveDependencyClosure(block.id, blockMap);
-  const schemas = extractSchemaSymbols(files);
+  const schemas = collectSchemaTableExports(closure.flatMap(item => item.files));
   const installCmd = `npx --no -- gramblocks add ${block.id}`;
 
   const filesTableRows = files
@@ -996,7 +981,7 @@ function renderBlockPage(block, index, snapshot, blockMap, dependentsMap, { site
         </ol>
         ${
           schemas.length
-            ? `<p style="font-size: var(--step-small);">Schema exports detected in source: ${schemas.map((s) => `<code>${escapeHtml(s.symbol)}</code>`).join(', ')}</p>`
+            ? `<p style="font-size: var(--step-small);">Available table exports for <code>tgcloud/schema.js</code></p><ul>${schemas.map(({ symbol, from }) => `<li><code>${escapeHtml("export { " + symbol + " } from '" + from + "'")}</code></li>`).join('')}</ul>`
             : ''
         }
         ${
